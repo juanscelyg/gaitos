@@ -8,6 +8,7 @@
 #   CAM="x y z roll pitch yaw" record_gazebo.sh <robot> <world> <out.gif> <step>...
 #   e.g. CAM="1.2 -3 0.9 0 0.15 1.5708" record_gazebo.sh go2 empty docs/media/go2_gazebo_walk.gif \
 #          wait:12 mode:stand_up wait:4 vel:0.3,0,0 wait:6 stop wait:2
+# PARAMS=<file>[,<file>...]: extra parameter files (e.g. an exported policy of gaitos_rl).
 # Needs the workspace sourced and a ROS_DOMAIN_ID of its own.
 set -e
 robot=$1; world=$2; out=$3; shift 3
@@ -45,6 +46,7 @@ PY
 name=$(grep -o '<world name="[^"]*"' "$tmp/doc.sdf" | head -1 | cut -d'"' -f2)
 topic="/world/$name/model/doc_camera/link/link/sensor/camera/image"
 ros2 launch gaitos_gazebo sim.launch.py robot:="$robot" world:="$tmp/doc.sdf" headless:=true \
+  ${PARAMS:+params:="$PARAMS"} \
   > "$tmp/launch.log" 2>&1 &
 launch=$!
 ros2 run ros_gz_bridge parameter_bridge "$topic@sensor_msgs/msg/Image[gz.msgs.Image" \

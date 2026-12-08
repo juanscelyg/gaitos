@@ -20,7 +20,7 @@ of the simulation, known issues and how the clips were made.
 |:---:|:---:|:---:|
 | [![Go2 in MuJoCo](../media/go2_mujoco_walk.gif)](go2_mujoco.md) | [![R1 in MuJoCo](../media/r1_mujoco_walk.gif)](r1_mujoco.md) | [![NAO in MuJoCo](../media/nao_mujoco_walk.gif)](nao_mujoco.md) |
 | [![Go2 in Gazebo](../media/go2_gazebo_walk.gif)](go2_gazebo.md) | [![R1 in Gazebo](../media/r1_gazebo_walk.gif)](r1_gazebo.md) | [![NAO in Gazebo](../media/nao_gazebo_walk.gif)](nao_gazebo.md) |
-| [![Go2 with a learned policy](../media/go2_mujoco_rl.gif)](go2_rl.md) | | |
+| [![Go2 with a learned policy in MuJoCo](../media/go2_mujoco_rl.gif)](go2_rl.md) | [![Go2 with a learned policy in Gazebo](../media/go2_gazebo_rl.gif)](go2_rl.md) | |
 
 ## Common to every tutorial
 

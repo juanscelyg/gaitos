@@ -8,10 +8,12 @@ GPU), export it, check it in gaitos, and run it as a gaitos controller
 ([`gaitos_policy/PolicyController`](../../gaitos_policy/README.md)) in MuJoCo, Gazebo or on the
 robot, with the modes, `cmd_vel` and the safety of gaitos around it.
 
-| `locomotion_rl`: the policy trained here (100M steps, 1 h 41 min on an RTX 4070) |
-|:---:|
-| ![Go2 walking forward, sideways, turning and backwards with a learned policy in MuJoCo](../media/go2_mujoco_rl.gif) |
-| stand_up → locomotion_rl → 0.8 m/s → 0.4 m/s sideways → 0.5 m/s turning 0.8 rad/s → −0.4 m/s → stop |
+| MuJoCo (the physics of the training) | Gazebo (a physics the policy never saw) |
+|:---:|:---:|
+| ![Go2 walking forward, sideways, turning and backwards with a learned policy in MuJoCo](../media/go2_mujoco_rl.gif) | ![Go2 walking forward, sideways, turning and backwards with the same learned policy in Gazebo](../media/go2_gazebo_rl.gif) |
+| stand_up → locomotion_rl → 0.8 m/s → 0.4 m/s sideways → 0.5 m/s turning 0.8 rad/s → −0.4 m/s → stop | stand_up → locomotion_rl → 0.5 m/s → 0.3 m/s sideways → 0.8 rad/s → −0.4 m/s → stop |
+
+The same policy and parameter file in both (100M steps, 1 h 41 min on an RTX 4070).
 
 ```
                  gaitos_rl (own Python venv, GPU)                           gaitos (ROS 2)
@@ -19,6 +21,46 @@ specs/go2_flat.yaml ─train─▶ params.pkl ─export─▶ policy.onnx + go2_
        │                                         (checked against JAX)              in a mode
        └─ robot, poses, MJCF and feet read from the installed gaitos files    ─sim2sim─▶ measured
 ```
+
+## How it works
+
+gaitos trains walking policies and runs them as one more controller, without changes to the
+node, its cycle or its modes. Two packages:
+
+- **`gaitos_policy`** (C++, ONNX Runtime 1.23): the `PolicyController` plugin. At the policy
+  rate (decimation of the gaitos cycle) it builds the observation from configurable terms
+  (`base_lin_vel`, `base_ang_vel`, `projected_gravity`, `velocity_command`, `joint_pos`,
+  `joint_vel`, `last_action`, `gait_phase`, each scaled and clipped) out of the gaitos robot
+  state, runs the ONNX model, and holds `q* = q_default + action_scale · clip(a)` for the joint
+  PD of the hardware backend (`kp`, `kd` per SRDF group or joint). Joints are mapped by name
+  between the policy order and the robot one; the model size is checked against the observation
+  at start; mode switches blend the targets. A mode (`LocomotionMode`) feeds it `cmd_vel` and
+  `goal_pose`, and the rest of gaitos stays around it: joint limits, fall detection and the safe
+  mode, estimator, odometry, TF, remote, `status`.
+- **`gaitos_rl`** (Python, its own venv: JAX needs Python ≤ 3.12): training with MuJoCo MJX and
+  Brax PPO, thousands of robots in parallel on one GPU. A spec (YAML) holds the task; its
+  `policy` section *is* the `PolicyController` parameter block, the environment is built from it
+  and the export copies it unchanged, so training and runtime cannot disagree on joint order,
+  default pose, scales or gains. The robot (joints, SRDF poses and groups, MJCF, feet) is read
+  from the installed gaitos files. The environment reproduces the gaitos side: the same
+  observation definitions (checked by tests), the action held for one policy period, and the PD
+  evaluated every physics step with the torque clamped to the motor limits, as
+  `gaitos_mujoco` does. Domain randomization (foot friction, base mass, PD gains, pushes) and
+  observation noise; legged_gym style rewards.
+
+- **Export**: the ONNX graph is built from the weights: observation normalization with the
+  statistics learned in training, the policy MLP and the deterministic action (`tanh` of the
+  mean). It is compared with the JAX policy before anything is written (max difference 1e-4).
+- **sim2sim**: runs the exported file in the real gaitos stack (C++ observation, backend PD, the
+  full model with every contact: MJX only collides the feet with the floor in training) in
+  MuJoCo or in Gazebo, a physics engine the policy never saw, and measures velocity tracking
+  against the simulator ground truth.
+
+Policies trained elsewhere (Isaac Lab, legged_gym, MuJoCo Playground) run the same way with
+their ONNX file and a parameter file ([gaitos_policy](../../gaitos_policy/README.md)).
+
+Limits: flat ground, MLP policies (no recurrent ones, no height scan); only the Go2 has a spec;
+not tried on the real robot yet.
 
 ## 1. Before starting
 
@@ -280,7 +322,7 @@ A new spec for the same robot is a copy of `go2_flat.yaml` with another name. An
 | sim2sim: `gaitos did not come up` | see `sim2sim_launch.log`; another gaitos in the same `ROS_DOMAIN_ID` |
 | walks in MuJoCo, falls in Gazebo | more `env.randomization` (friction, PD gains), more pushes, train again |
 
-## 12. Remake the clip
+## 12. Remake the clips
 
 From `src/gaitos`:
 
@@ -291,4 +333,12 @@ docs/tools/record_mujoco.sh go2 docs/media/go2_mujoco_rl.gif 2 16 "--distance 1.
   --at 9.5 "vel 0.5 0 0.8" --at 13 "vel -0.4 0 0" --at 15 "stop"
 ```
 
-`PARAMS` adds parameter files to the recording (comma separated).
+`PARAMS` adds parameter files to the recording (comma separated). The Gazebo clip (fixed camera,
+real time, about 1 min):
+
+```bash
+PARAMS=$PWD/gaitos_rl/runs/go2_flat/export/go2_policy.yaml GIF_OPTS="--skip 11" \
+CAM="1.2 -3.0 0.9 0 0.15 1.5708" docs/tools/record_gazebo.sh go2 empty docs/media/go2_gazebo_rl.gif \
+  wait:14 mode:stand_up wait:4 mode:locomotion_rl wait:1 vel:0.5,0,0 wait:3 vel:0,0.3,0 wait:3 \
+  vel:0,0,0.8 wait:3 vel:-0.4,0,0 wait:3 stop wait:2
+```
