@@ -82,10 +82,11 @@ modes, postures, walking, the vendor interfaces, known issues ([all the tutorial
 Walking policies trained in gaitos (`gaitos_rl`: MuJoCo MJX + Brax PPO on one GPU) and run as one
 more gaitos controller (`gaitos_policy`: ONNX Runtime), in the `locomotion_rl` mode.
 
-| Robot | MuJoCo (`locomotion_rl`) | Gazebo (`locomotion_rl`) | Tutorial |
-|---|:---:|:---:|---|
-| Go2 | [<img src="docs/media/go2_mujoco_rl.gif" alt="Go2 walking forward, sideways, turning and backwards with a learned policy in MuJoCo" width="400">](docs/tutorials/go2_rl.md) | [<img src="docs/media/go2_gazebo_rl.gif" alt="Go2 walking forward, sideways, turning and backwards with the same learned policy in Gazebo" width="400">](docs/tutorials/go2_rl.md) | [Go2 with a learned policy](docs/tutorials/go2_rl.md): how it works, training (100M steps, 1 h 41 min on an RTX 4070), export to ONNX, sim2sim in MuJoCo and Gazebo, running it as a mode, the real robot, customizing the training |
-| R1, NAO | — | — | no training spec yet |
+| | Go2 |
+|---|:---:|
+| **MuJoCo** | [<img src="docs/media/go2_mujoco_rl.gif" alt="Go2 walking forward, sideways, turning and backwards with a learned policy in MuJoCo" width="240">](docs/tutorials/go2_rl.md) |
+| **Gazebo** | [<img src="docs/media/go2_gazebo_rl.gif" alt="Go2 walking forward, sideways, turning and backwards with the same learned policy in Gazebo" width="240">](docs/tutorials/go2_rl.md) |
+| **Tutorial** | [Go2 with a learned policy](docs/tutorials/go2_rl.md): how it works, the training environment, the spec, training (100M steps, 1 h 41 min on an RTX 4070), export to ONNX, sim2sim in MuJoCo and Gazebo, running it as a mode, the real robot, customizing the training, problems |
 
 ## Documentation
 
