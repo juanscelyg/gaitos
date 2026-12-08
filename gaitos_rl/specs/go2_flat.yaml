@@ -1,0 +1,92 @@
+# Go2, flat ground, velocity tracking (cmd_vel). Train:
+#   python -m gaitos_rl.train specs/go2_flat.yaml --out runs/go2_flat
+# Export to ONNX + the gaitos parameter file of the PolicyController:
+#   python -m gaitos_rl.export runs/go2_flat
+robot: go2
+
+# The PolicyController parameters (gaitos_policy), written as they are into the exported gaitos
+# file: what the environment trains with is what gaitos runs.
+policy:
+  rate: 50.0                      # [Hz] control_dt = 1 / rate
+  # The robot order (SDK); any order works, the environment and gaitos map joints by name
+  joints: [FR_hip_joint, FR_thigh_joint, FR_calf_joint, FL_hip_joint, FL_thigh_joint, FL_calf_joint,
+    RR_hip_joint, RR_thigh_joint, RR_calf_joint, RL_hip_joint, RL_thigh_joint, RL_calf_joint]
+  default_pose: stand
+  default_positions: [0.0, 0.9, -1.8, 0.0, 0.9, -1.8, 0.0, 0.9, -1.8, 0.0, 0.9, -1.8]
+  action_scale: [0.5]
+  clip_actions: 1.0               # the policy output is a tanh, already in [-1, 1]
+  clip_observations: 100.0
+  max_command: [1.0, 0.5, 1.0]
+  observation:
+    # No base_lin_vel: in gaitos it comes from the estimator, not from the simulator
+    terms: [base_ang_vel, projected_gravity, velocity_command, joint_pos, joint_vel, last_action]
+    scales: {base_ang_vel: [0.25], joint_vel: [0.05]}
+  blend_time: 0.5
+  gains:
+    legs: {kp: 35.0, kd: 0.5}
+
+network:
+  policy: [128, 128, 128, 128]
+  value: [256, 256, 256, 256, 256]
+  activation: swish
+
+env:
+  sim_dt: 0.004                   # physics step; the PD is applied every step, as in gaitos
+  episode_length: 1000            # control steps (20 s)
+  init_height: 0.30               # base height at reset [m]
+  min_base_height: 0.15           # below: fallen (the body has no contacts in training)
+  max_tilt: 1.0                   # [rad] more: fallen
+  contact_height: 0.03            # foot geom centre below this: in contact [m]
+  command:
+    vx: [-1.0, 1.0]
+    vy: [-0.5, 0.5]
+    wz: [-1.0, 1.0]
+    zero_probability: 0.1
+    resample_time: 10.0           # [s]
+  noise:                          # uniform, ± this, before the scales
+    base_lin_vel: 0.1
+    base_ang_vel: 0.2
+    projected_gravity: 0.05
+    joint_pos: 0.01
+    joint_vel: 1.5
+  init_noise:
+    joint_pos: 0.1
+  randomization:
+    friction: [0.4, 1.25]         # feet
+    base_mass: [-1.0, 2.0]        # added to the base body [kg]
+    kp_scale: [0.9, 1.1]
+    kd_scale: [0.9, 1.1]
+    push_interval: 5.0            # [s], 0: no pushes
+    push_velocity: 0.5            # [m/s] added to the base, xy
+
+rewards:                          # weights; the sum times control_dt, clipped at 0
+  tracking_sigma: 0.25
+  tracking_lin_vel: 1.0
+  tracking_ang_vel: 0.5
+  lin_vel_z: -2.0
+  ang_vel_xy: -0.05
+  orientation: -5.0
+  torques: -0.0002
+  action_rate: -0.01
+  feet_air_time: 0.2
+  stand_still: -0.5
+  pose: -0.05
+  termination: -1.0
+
+ppo:
+  num_timesteps: 100000000
+  num_envs: 4096
+  num_evals: 11
+  num_eval_envs: 128
+  learning_rate: 0.0003
+  entropy_cost: 0.01
+  discounting: 0.97
+  unroll_length: 20
+  batch_size: 256
+  num_minibatches: 32
+  num_updates_per_batch: 4
+  reward_scaling: 1.0
+  clipping_epsilon: 0.2
+  max_grad_norm: 1.0
+  normalize_observations: true
+  seed: 0

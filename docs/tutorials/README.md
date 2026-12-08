@@ -12,10 +12,15 @@ of the simulation, known issues and how the clips were made.
 | **R1** (Unitree humanoid) | [R1 in MuJoCo](r1_mujoco.md): ZMP / LIPM walking, postures, Dex3-1 hands, unitree_r1 | [R1 in Gazebo](r1_gazebo.md) | [R1 real](r1_real.md) |
 | **NAO** (SoftBank / Aldebaran) | [NAO in MuJoCo](nao_mujoco.md) (with its meshes): walking, joints from outside, naoqi_driver | [NAO in Gazebo](nao_gazebo.md) (with its meshes) | — (no NAOqi / LoLA backend yet) |
 
+**Learned policies**: [Go2 with a learned policy](go2_rl.md): train a walking policy with
+`gaitos_rl` (MuJoCo MJX + Brax PPO), export it to ONNX, check it in MuJoCo and Gazebo
+(`sim2sim`) and run it as the `locomotion_rl` mode; customizing the training, the real robot.
+
 | | | |
 |:---:|:---:|:---:|
 | [![Go2 in MuJoCo](../media/go2_mujoco_walk.gif)](go2_mujoco.md) | [![R1 in MuJoCo](../media/r1_mujoco_walk.gif)](r1_mujoco.md) | [![NAO in MuJoCo](../media/nao_mujoco_walk.gif)](nao_mujoco.md) |
 | [![Go2 in Gazebo](../media/go2_gazebo_walk.gif)](go2_gazebo.md) | [![R1 in Gazebo](../media/r1_gazebo_walk.gif)](r1_gazebo.md) | [![NAO in Gazebo](../media/nao_gazebo_walk.gif)](nao_gazebo.md) |
+| [![Go2 with a learned policy](../media/go2_mujoco_rl.gif)](go2_rl.md) | | |
 
 ## Common to every tutorial
 

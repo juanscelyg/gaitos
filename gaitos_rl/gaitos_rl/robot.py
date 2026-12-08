@@ -1,0 +1,122 @@
+# Copyright 2026 Juan S. Cely G.
+# Licensed under the Apache License, Version 2.0 (see LICENSE)
+"""The robot as gaitos sees it, read from the installed gaitos files.
+
+The robot file (gaitos_description/robots/<robot>_description/config/<robot>.yaml), its SRDF
+(poses) and the MuJoCo backend file (gaitos_mujoco/params/<robot>_mujoco.yaml: model, base
+body, feet) are the same ones the gaitos node loads, so the policy is trained on the robot it
+will run on. Needs the gaitos workspace sourced (AMENT_PREFIX_PATH).
+"""
+import os
+import xml.etree.ElementTree as ET
+from dataclasses import dataclass, field
+
+import yaml
+
+
+def share_dir(package):
+    """share/<package> of the sourced workspace"""
+    for prefix in os.environ.get('AMENT_PREFIX_PATH', '').split(os.pathsep):
+        path = os.path.join(prefix, 'share', package)
+        if prefix and os.path.isdir(path):
+            return path
+    raise FileNotFoundError(
+        f'{package} not found in AMENT_PREFIX_PATH: source the gaitos workspace '
+        '(source install/setup.bash) before running gaitos_rl')
+
+
+def resolve(uri):
+    """package://<pkg>/<path> or a path"""
+    if uri.startswith('package://'):
+        pkg, _, rest = uri[len('package://'):].partition('/')
+        return os.path.join(share_dir(pkg), rest)
+    return uri
+
+
+def ros_parameters(path):
+    """The ros__parameters block of a gaitos parameter file"""
+    with open(path) as f:
+        data = yaml.safe_load(f)
+    return data['/**']['ros__parameters']
+
+
+@dataclass
+class RobotDescription:
+    name: str
+    joints: list          # gaitos robot order (the order of the robot file)
+    poses: dict           # SRDF group_state name -> {joint: value}
+    mjcf: str             # MuJoCo scene of gaitos_mujoco
+    base_body: str
+    feet: dict            # foot name -> [geom names]
+    config: dict = field(default_factory=dict)   # ros__parameters of the robot file
+
+    def pose(self, name, joints=None):
+        if name not in self.poses:
+            raise KeyError(f'no pose {name} in the SRDF of {self.name} ({", ".join(self.poses)})')
+        p = self.poses[name]
+        return [p[j] for j in (joints or self.joints)]
+
+
+def srdf_poses(path):
+    poses = {}
+    for gs in ET.parse(path).getroot().iter('group_state'):
+        poses[gs.get('name')] = {j.get('name'): float(j.get('value')) for j in gs.iter('joint')}
+    return poses
+
+
+def urdf_parents(urdf):
+    """child link -> (joint name, parent link, movable) of a URDF"""
+    out = {}
+    for j in ET.parse(urdf).getroot().iter('joint'):
+        out[j.find('child').get('link')] = (j.get('name'), j.find('parent').get('link'),
+                                            j.get('type') not in ('fixed', 'floating'))
+    return out
+
+
+def srdf_group(path, group, urdf=None):
+    """Joints of an SRDF group: its joints, its chains (base_link to tip_link in the URDF) and
+    its subgroups, in that order; [] if there is no such group"""
+    # Definitions are the top level groups; a <group name=.../> inside one is a reference
+    groups = {g.get('name'): g for g in ET.parse(path).getroot().findall('group')}
+    parents = urdf_parents(urdf) if urdf else {}
+
+    def joints_of(name, seen):
+        g = groups.get(name)
+        if g is None or name in seen:
+            return []
+        seen = seen | {name}
+        out = []
+        for e in g:
+            if e.tag == 'joint':
+                out.append(e.get('name'))
+            elif e.tag == 'chain':
+                if not urdf:
+                    raise ValueError(f'SRDF group {name} is a chain: the URDF is needed')
+                chain, link = [], e.get('tip_link')
+                while link != e.get('base_link'):
+                    if link not in parents:
+                        raise ValueError(f'SRDF chain {name}: {link} is not below {e.get("base_link")}')
+                    joint, link, movable = parents[link]
+                    if movable:
+                        chain.insert(0, joint)
+                out += chain
+            elif e.tag == 'group':
+                out += joints_of(e.get('name'), seen)
+        return out
+    return joints_of(group, set())
+
+
+def load_robot(robot):
+    """RobotDescription of a gaitos robot (go2, r1, nao) with its MuJoCo backend"""
+    desc = share_dir('gaitos_description')
+    config = ros_parameters(os.path.join(desc, 'robots', f'{robot}_description', 'config', f'{robot}.yaml'))
+    mujoco_params = ros_parameters(os.path.join(share_dir('gaitos_mujoco'), 'params', f'{robot}_mujoco.yaml'))
+    r = config['robot']
+    srdf = resolve(r['srdf'])
+    joints = r.get('joints') or srdf_group(srdf, 'all', resolve(r['urdf']))
+    hw = mujoco_params['hardware']
+    feet = {name: v.get('geoms', [name]) for name, v in hw.get('feet', {}).items()}
+    return RobotDescription(
+        name=r.get('name', robot), joints=list(joints), poses=srdf_poses(srdf),
+        mjcf=resolve(hw['model']), base_body=hw.get('base_body', r.get('base_link', 'base')),
+        feet=feet, config=config)

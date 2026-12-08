@@ -1,0 +1,9 @@
+<!--
+  Copyright 2026 Juan S. Cely G.
+  Licensed under the Apache License, Version 2.0
+-->
+<library path="gaitos_policy">
+  <class name="gaitos_policy/PolicyController" type="gaitos_policy::PolicyController" base_class_type="gaitos::ControllerBase">
+    <description>Learned locomotion policy (ONNX): joint position targets around a default pose, at the policy rate</description>
+  </class>
+</library>

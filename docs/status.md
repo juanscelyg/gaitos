@@ -8,6 +8,16 @@ Verified on this machine with ROS 2 rolling (`colcon test`: 64 tests, plus launc
   odometry vs ground truth (2.21 vs 2.41 m), status, TF with `robot_state_publisher`.
   In the tests: stand up, body pose, trot following vx, vy and wz, sit, goal relative to
   the body, convex MPC walking and turning.
+- Go2 with a learned policy (`gaitos_policy` + `gaitos_rl`): `go2_flat` trained 100M steps
+  (4096 MJX environments, RTX 4070 8 GB, 1 h 41 min, ≈17k steps/s; reward 27.3, episodes 993
+  of 1000 steps); export checked against JAX (3.8e-06); `gaitos_rl.sim2sim` in `gaitos_mujoco`
+  (full model, C++ observation and PD): stand_up → `locomotion_rl`, 7 commands of 6 s with no
+  fall (base ≥ 0.29 m, tilt ≤ 0.05 rad); measured vs commanded vx 1.0 → 1.00, 0.5 → 0.61,
+  −0.4 → −0.53, vy 0.4 → 0.46, wz 0.8 → 0.86, (0.6, 0, 0.5) → (0.66, −0.03, 0.53); mean error
+  0.07. In `gaitos_gazebo` (`sim2sim --sim gazebo`), the same 7 commands with no fall (base
+  ≥ 0.28 m, tilt ≤ 0.11 rad), mean error 0.15: it turns faster than commanded (wz 0.8 → 1.14).
+  `gaitos_policy`: 7 tests (ONNX Runtime vs Python, layout, Go2 in MuJoCo with a zero
+  policy); `gaitos_rl`: 13 pytest tests on the CPU. Only flat ground; not tried on the robot.
 - Go2, `ros2 launch gaitos_gazebo sim.launch.py`: node inside gz-sim, services, `cmd_vel`
   walking, `/clock`, the whole MuJoCo sequence of the quick start (body pose, walking, goal
   relative to the body, convex MPC walking and stopping, stand down).

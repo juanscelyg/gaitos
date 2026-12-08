@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "gaitos_rl"
+version = "0.1.0"
+description = "Training of locomotion policies for gaitos (MJX + Brax PPO), exported for gaitos_policy"
+license = {text = "Apache-2.0"}
+requires-python = ">=3.11,<3.13"
+dependencies = [
+  # brax 0.14 uses jax.device_put_replicated, removed in jax 0.9
+  "jax[cuda12]>=0.8,<0.9",
+  "brax==0.14.2",
+  "mujoco==3.5.0",      # the MuJoCo of gaitos_mujoco
+  "mujoco-mjx==3.5.0",
+  "onnx>=1.16",
+  "onnxruntime>=1.16",
+  "pyyaml",
+  "numpy",
+]
+
+[project.optional-dependencies]
+test = ["pytest"]
+
+[tool.setuptools.packages.find]
+include = ["gaitos_rl*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+filterwarnings = ["ignore::DeprecationWarning"]

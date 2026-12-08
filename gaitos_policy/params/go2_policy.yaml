@@ -1,0 +1,52 @@
+# A learned locomotion policy on the Go2: the controller `policy` and the mode `locomotion_rl`.
+# Added on top of the robot and backend files, e.g.
+#
+#   ros2 launch gaitos_mujoco sim.launch.py robot:=go2 \
+#     params:=$(ros2 pkg prefix gaitos_policy)/share/gaitos_policy/params/go2_policy.yaml
+#   ros2 service call /go2/mode/stand_up std_srvs/srv/Trigger
+#   ros2 service call /go2/mode/locomotion_rl std_srvs/srv/Trigger
+#   ros2 topic pub -r 10 /go2/cmd_vel geometry_msgs/msg/Twist "{linear: {x: 0.5}}"
+#
+# `model` is a placeholder: go2_zero.onnx always answers zero, so the Go2 only holds the default
+# pose. Put your policy there (a copy of this file in your own package, model:
+# package://<pkg>/<file>.onnx or an absolute path) and check every value below against the
+# configuration of the environment it was trained in: they are what the observation and the
+# action mean, and a mismatch makes a good policy fall.
+#
+# The values are the usual ones of the Isaac Lab Go2 velocity task (flat terrain): policy at
+# 50 Hz (sim 200 Hz, decimation 4), joints ordered by type, default pose, action scale 0.25,
+# PD 25 / 0.5, observations without scaling. Rough-terrain policies also take a height scan,
+# which gaitos does not provide.
+/**:
+  ros__parameters:
+    controllers:
+      policy:
+        plugin: gaitos_policy/PolicyController
+        model: package://gaitos_policy/models/go2_zero.onnx
+        rate: 50.0
+        # Policy order (Isaac Lab: by joint type, then leg); the robot order is the SDK one
+        joints: [FL_hip_joint, FR_hip_joint, RL_hip_joint, RR_hip_joint,
+          FL_thigh_joint, FR_thigh_joint, RL_thigh_joint, RR_thigh_joint,
+          FL_calf_joint, FR_calf_joint, RL_calf_joint, RR_calf_joint]
+        default_pose: stand
+        default_positions: [0.1, -0.1, 0.1, -0.1, 0.8, 0.8, 1.0, 1.0, -1.5, -1.5, -1.5, -1.5]
+        action_scale: [0.25]
+        clip_actions: 100.0
+        clip_observations: 100.0
+        max_command: [1.0, 0.5, 1.0]
+        observation:
+          terms: [base_lin_vel, base_ang_vel, projected_gravity, velocity_command,
+            joint_pos, joint_vel, last_action]
+          # scales: {base_lin_vel: [2.0], base_ang_vel: [0.25], velocity_command: [2.0, 2.0, 0.25],
+          #          joint_vel: [0.05]}     # legged_gym style
+        blend_time: 0.5
+        gains:
+          legs: {kp: 25.0, kd: 0.5}
+    modes:
+      locomotion_rl:
+        plugin: gaitos_modes/LocomotionMode
+        controller: policy
+        allowed_from: [balance_stand, stand_up, locomotion, locomotion_mpc, locomotion_rl]
+      # back from the policy to standing (the robot file does not know locomotion_rl)
+      balance_stand:
+        allowed_from: [stand_up, recovery_stand, locomotion, sit, balance_stand, locomotion_rl]

@@ -32,7 +32,7 @@ Unitree motor format, `tau = kp (q* - q) + kd (dq* - dq) + tau_ff`.
 | `gaitos::ImuSensorBase` | `gaitos_sensors/ImuPassthrough`, `gaitos_sensors/ComplementaryImu` |
 | `gaitos::ContactSensorBase` | `gaitos_sensors/ForceThresholdContact`, `gaitos_sensors/TorqueContact` |
 | `gaitos::StateEstimatorBase` | `gaitos_estimators/KalmanEstimator`, `gaitos_estimators/LegOdometryEstimator`, `gaitos_estimators/ExternalOdometryEstimator` |
-| `gaitos::ControllerBase` | `gaitos_controllers/JointPdController`, `gaitos_controllers/StanceController`, `gaitos_controllers/GaitController`, `gaitos_dynamics/LipmZmpController`, `gaitos_dynamics/ConvexMpcController` |
+| `gaitos::ControllerBase` | `gaitos_controllers/JointPdController`, `gaitos_controllers/StanceController`, `gaitos_controllers/GaitController`, `gaitos_dynamics/LipmZmpController`, `gaitos_dynamics/ConvexMpcController`, `gaitos_policy/PolicyController` |
 | `gaitos::OperationModeBase` | `gaitos_modes/ZeroTorqueMode`, `DampMode`, `PostureMode`, `BalanceStandMode`, `LocomotionMode` |
 | `gaitos::NodeExtension` (ROS interfaces of the node) | `gaitos_unitree_sim/UnitreeHgEmulator`, `gaitos_unitree_sim/UnitreeGoEmulator`, `gaitos_naoqi_sim/NaoqiDriverEmulator` |
 

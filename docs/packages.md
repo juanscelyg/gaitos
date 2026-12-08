@@ -17,6 +17,8 @@ The ament packages of the repository (colcon), from the bottom layer up.
 | `gaitos_estimators` | `KalmanEstimator`, `LegOdometryEstimator`, `ExternalOdometryEstimator`. |
 | `gaitos_controllers` | Kinematic controllers: `JointPdController`, `StanceController`, `GaitController`. |
 | `gaitos_dynamics` | Dynamic controllers: `LipmZmpController`, `ConvexMpcController` (OSQP). |
+| `gaitos_policy` | Learned policies (ONNX Runtime): `PolicyController`, Go2 example `params/go2_policy.yaml`. |
+| `gaitos_rl` | Not a ROS package (`COLCON_IGNORE`, own Python venv): trains policies with MuJoCo MJX + Brax PPO from a spec, exports them for `gaitos_policy` (ONNX + parameter file), `sim2sim` check in `gaitos_mujoco`. |
 | `gaitos_modes` | `ModeManager` and the mode plugins: `ZeroTorqueMode`, `DampMode`, `PostureMode`, `BalanceStandMode`, `LocomotionMode`. |
 | `gaitos_system` | `Gaitos` (the cycle and its safety), `GaitosNode` (lifecycle node) and the `gaitos_node` executable. |
 | `gaitos_description` | `robots/<robot>_description/{urdf, srdf, config, mjcf}` (Go2, R1, NAO), `launch/display.launch.py`, RViz configuration, `scripts/make_gazebo_urdf.py` (physics URDF variant), `scripts/make_mjcf.py` (MJCF from it); fetches the Unitree meshes and MuJoCo assets and the NAO meshes of Gazebo Fuel (FetchContent), `scripts/dae_to_obj.py` (the NAO meshes as OBJ for MuJoCo). |
