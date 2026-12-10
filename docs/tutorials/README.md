@@ -14,13 +14,16 @@ of the simulation, known issues and how the clips were made.
 
 **Learned policies**: [Go2 with a learned policy](go2_rl.md): train a walking policy with
 `gaitos_rl` (MuJoCo MJX + Brax PPO), export it to ONNX, check it in MuJoCo and Gazebo
-(`sim2sim`) and run it as the `locomotion_rl` mode; customizing the training, the real robot.
+(`sim2sim`) and run it as the `locomotion_rl` mode; customizing the training, the real robot. [R1 with a learned policy](r1_rl.md): the same
+for the humanoid (legs only, a gait clock), and picking the checkpoint that passes in both
+simulators.
 
 | | | |
 |:---:|:---:|:---:|
 | [![Go2 in MuJoCo](../media/go2_mujoco_walk.gif)](go2_mujoco.md) | [![R1 in MuJoCo](../media/r1_mujoco_walk.gif)](r1_mujoco.md) | [![NAO in MuJoCo](../media/nao_mujoco_walk.gif)](nao_mujoco.md) |
 | [![Go2 in Gazebo](../media/go2_gazebo_walk.gif)](go2_gazebo.md) | [![R1 in Gazebo](../media/r1_gazebo_walk.gif)](r1_gazebo.md) | [![NAO in Gazebo](../media/nao_gazebo_walk.gif)](nao_gazebo.md) |
 | [![Go2 with a learned policy in MuJoCo](../media/go2_mujoco_rl.gif)](go2_rl.md) | [![Go2 with a learned policy in Gazebo](../media/go2_gazebo_rl.gif)](go2_rl.md) | |
+| [![R1 with a learned policy in MuJoCo](../media/r1_mujoco_rl.gif)](r1_rl.md) | [![R1 with a learned policy in Gazebo](../media/r1_gazebo_rl.gif)](r1_rl.md) | |
 
 ## Common to every tutorial
 

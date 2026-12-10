@@ -59,8 +59,8 @@ node, its cycle or its modes. Two packages:
 Policies trained elsewhere (Isaac Lab, legged_gym, MuJoCo Playground) run the same way with
 their ONNX file and a parameter file ([gaitos_policy](../../gaitos_policy/README.md)).
 
-Limits: flat ground, MLP policies (no recurrent ones, no height scan); only the Go2 has a spec;
-not tried on the real robot yet.
+Limits: flat ground, MLP policies (no recurrent ones, no height scan); specs for the Go2 and
+the R1 ([R1 with a learned policy](r1_rl.md)); not tried on the real robots yet.
 
 ## 1. Before starting
 
@@ -93,7 +93,7 @@ Check it with the tests (CPU, ~30 s; they do not disturb a training running on t
 ```bash
 cd src/gaitos/gaitos_rl
 PY=~/ws/legged_ws/.venvs/gaitos_rl/bin/python
-PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 $PY -m pytest tests      # 13 passed
+PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 $PY -m pytest tests      # 20 passed
 ```
 
 From here on, the commands are run from `src/gaitos/gaitos_rl` with `PY` set and the workspace
@@ -290,8 +290,9 @@ The same parameter file goes on top of the real robot parameters
 | a gait clock | add `gait_phase` to `observation.terms` (`phase_period`) |
 | a bigger network | `network.policy` (export supports `swish`, `elu`, `relu`, `tanh`) |
 
-Reward terms (`gaitos_rl/envs/joystick.py`; each weighted by `rewards.<name>`, the sum times
-the control period, clipped at 0, plus `termination` on a fall):
+Reward terms used by `go2_flat` (`gaitos_rl/envs/joystick.py`; each weighted by
+`rewards.<name>`, the sum times the control period, clipped at 0, plus `termination` on a fall;
+the biped terms of the R1 are in the [gaitos_rl README](../../gaitos_rl/README.md#reward-terms)):
 
 | Term | |
 |---|---|
@@ -304,10 +305,11 @@ the control period, clipped at 0, plus `termination` on a fall):
 | `termination` | the base below `min_base_height` or tilted over `max_tilt` |
 
 A new spec for the same robot is a copy of `go2_flat.yaml` with another name. Another robot
-(R1, NAO) needs its `policy` section (its joints, default pose, gains) and its `env` values
-(heights, tilt); the training model keeps only the contacts of the feet geoms of
-`gaitos_mujoco/params/<robot>_mujoco.yaml`, and MJX does not collide every geometry pair
-(meshes, box against cylinder): check the feet of the robot collide in MJX before training.
+needs its `policy` section (its joints, default pose, gains) and its `env` values (heights,
+tilt): [R1 with a learned policy](r1_rl.md) is that done for a humanoid. The training model
+keeps only the contacts of the feet of `gaitos_mujoco/params/<robot>_mujoco.yaml` (geoms or
+bodies), and MJX does not collide every geometry pair (meshes, box against cylinder): check the
+feet of the robot collide in MJX before training.
 
 ## 11. Problems
 

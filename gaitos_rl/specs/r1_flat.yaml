@@ -1,0 +1,129 @@
+# R1 (humanoid), flat ground, velocity tracking (cmd_vel). Train:
+#   python -m gaitos_rl.train specs/r1_flat.yaml --out runs/r1_flat
+# Export to ONNX + the gaitos parameter file of the PolicyController:
+#   python -m gaitos_rl.export runs/r1_flat
+#
+# The policy moves the 12 leg joints. The rest are held as gaitos holds them while the policy
+# runs: waist and arms in the `stand` pose with the `gains` below (PolicyController), the model
+# joints gaitos does not know (waist pitch, wrist pitch and yaw) with the hold_gains of the
+# MuJoCo backend. A biped needs a gait to start from: the policy sees a gait phase (gait_phase,
+# period phase_period) and is rewarded for lifting each foot in its half of the cycle
+# (feet_phase); without it PPO tends to find shuffling or hopping gaits first.
+robot: r1
+
+# The PolicyController parameters (gaitos_policy), written as they are into the exported gaitos
+# file: what the environment trains with is what gaitos runs.
+policy:
+  rate: 50.0                      # [Hz] control_dt = 1 / rate
+  joints: [left_hip_pitch_joint, left_hip_roll_joint, left_hip_yaw_joint, left_knee_joint,
+    left_ankle_pitch_joint, left_ankle_roll_joint, right_hip_pitch_joint, right_hip_roll_joint,
+    right_hip_yaw_joint, right_knee_joint, right_ankle_pitch_joint, right_ankle_roll_joint]
+  default_pose: stand             # SRDF: also the pose of the joints the policy does not move
+  action_scale: [0.5]
+  clip_actions: 1.0               # the policy output is a tanh, already in [-1, 1]
+  clip_observations: 100.0
+  max_command: [0.8, 0.3, 0.8]
+  phase_period: 0.8               # [s] one step of each foot
+  observation:
+    terms: [base_ang_vel, projected_gravity, velocity_command, joint_pos, joint_vel, last_action,
+      gait_phase]
+    scales: {base_ang_vel: [0.25], joint_vel: [0.05]}
+  blend_time: 0.5
+  gains:                          # unitree_rl_gym G1 leg gains; the rest, those of the R1 file
+    legs: {kp: 100.0, kd: 2.0}
+    left_knee_joint: {kp: 150.0, kd: 4.0}
+    right_knee_joint: {kp: 150.0, kd: 4.0}
+    left_ankle_pitch_joint: {kp: 40.0, kd: 2.0}
+    right_ankle_pitch_joint: {kp: 40.0, kd: 2.0}
+    left_ankle_roll_joint: {kp: 40.0, kd: 2.0}
+    right_ankle_roll_joint: {kp: 40.0, kd: 2.0}
+    waist: {kp: 300.0, kd: 5.0}
+    arms: {kp: 100.0, kd: 2.0}
+    left_wrist_roll_joint: {kp: 50.0, kd: 2.0}
+    right_wrist_roll_joint: {kp: 50.0, kd: 2.0}
+    head_pitch_joint: {kp: 50.0, kd: 2.0}
+    head_yaw_joint: {kp: 10.0, kd: 0.1}
+
+network:
+  policy: [512, 256, 128]
+  value: [512, 256, 128]
+  activation: swish
+
+env:
+  sim_dt: 0.004                   # physics step; the PD is applied every step, as in gaitos
+  episode_length: 1000            # control steps (20 s)
+  init_height: 0.73               # base height at reset [m] (0.72 standing in `stand`)
+  min_base_height: 0.45           # below: fallen (the body has no contacts in training)
+  max_tilt: 0.8                   # [rad] more: fallen
+  contact_height: 0.025           # centre of a foot geom below this: in contact [m]
+  min_feet_distance: 0.11         # [m] lateral, feet_distance below it (0.14 in `stand`)
+  gait:                           # reference of feet_phase, on the gait_phase of the policy
+    offsets: [0.0, 0.5]           # left, right (the order of the feet in the backend file)
+    duty: 0.55                    # fraction of the period on the ground
+    swing_height: 0.07            # [m] highest point of the swing
+  command:
+    vx: [-0.5, 0.8]
+    vy: [-0.3, 0.3]
+    wz: [-0.8, 0.8]
+    zero_probability: 0.1
+    resample_time: 10.0           # [s]
+  noise:                          # uniform, ± this, before the scales
+    base_ang_vel: 0.2
+    projected_gravity: 0.05
+    joint_pos: 0.01
+    joint_vel: 1.5
+  init_noise:
+    joint_pos: 0.05
+  randomization:
+    friction: [0.4, 1.25]         # feet
+    base_mass: [-1.0, 2.0]        # added to the base body [kg]
+    kp_scale: [0.9, 1.1]
+    kd_scale: [0.9, 1.1]
+    push_interval: 5.0            # [s], 0: no pushes
+    push_velocity: 0.3            # [m/s] added to the base, xy
+    # Motor models of the leg joints (absolute): the MJCF has armature 0.01, damping 0.001,
+    # friction 0.1; the Gazebo URDF no armature and damping 0.01. Without this, a policy tuned
+    # to the MJCF falls in Gazebo
+    armature: [0.0, 0.02]         # [kg m2]
+    joint_damping: [0.001, 0.05]  # [N m s/rad]
+    joint_friction: [0.05, 0.2]   # [N m]
+
+rewards:                          # weights; the sum times control_dt, clipped at 0
+  # Narrow: the R1 commands are small, and with 0.25 standing in place already earned ~0.6 of
+  # the tracking reward (a first run learned to step in place and ignore the command)
+  tracking_sigma: 0.1
+  tracking_lin_vel: 2.0
+  tracking_ang_vel: 1.0
+  lin_vel_z: -2.0
+  ang_vel_xy: -0.15
+  orientation: -5.0
+  torques: -0.00001
+  action_rate: -0.01
+  feet_phase: 1.0
+  feet_slip: -0.25
+  feet_distance: -10.0
+  alive: 0.25
+  stand_still: -0.5
+  pose: -0.5
+  # hip pitch, roll, yaw, knee, ankle pitch, roll (both legs): the pitch joints walk, the
+  # others stay near the default
+  pose_weights: [0.01, 1.0, 1.0, 0.01, 0.5, 1.0, 0.01, 1.0, 1.0, 0.01, 0.5, 1.0]
+  termination: -1.0
+
+ppo:
+  num_timesteps: 200000000
+  num_envs: 4096
+  num_evals: 21
+  num_eval_envs: 128
+  learning_rate: 0.0003
+  entropy_cost: 0.005
+  discounting: 0.97
+  unroll_length: 20
+  batch_size: 256
+  num_minibatches: 32
+  num_updates_per_batch: 4
+  reward_scaling: 1.0
+  clipping_epsilon: 0.2
+  max_grad_norm: 1.0
+  normalize_observations: true
+  seed: 0

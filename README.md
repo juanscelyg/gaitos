@@ -82,11 +82,11 @@ modes, postures, walking, the vendor interfaces, known issues ([all the tutorial
 Walking policies trained in gaitos (`gaitos_rl`: MuJoCo MJX + Brax PPO on one GPU) and run as one
 more gaitos controller (`gaitos_policy`: ONNX Runtime), in the `locomotion_rl` mode.
 
-| | Go2 |
-|---|:---:|
-| **MuJoCo** | [<img src="docs/media/go2_mujoco_rl.gif" alt="Go2 walking forward, sideways, turning and backwards with a learned policy in MuJoCo" width="240">](docs/tutorials/go2_rl.md) |
-| **Gazebo** | [<img src="docs/media/go2_gazebo_rl.gif" alt="Go2 walking forward, sideways, turning and backwards with the same learned policy in Gazebo" width="240">](docs/tutorials/go2_rl.md) |
-| **Tutorial** | [Go2 with a learned policy](docs/tutorials/go2_rl.md): how it works, the training environment, the spec, training (100M steps, 1 h 41 min on an RTX 4070), export to ONNX, sim2sim in MuJoCo and Gazebo, running it as a mode, the real robot, customizing the training, problems |
+| | Go2 | R1 |
+|---|:---:|:---:|
+| **MuJoCo** | [<img src="docs/media/go2_mujoco_rl.gif" alt="Go2 walking forward, sideways, turning and backwards with a learned policy in MuJoCo" width="240">](docs/tutorials/go2_rl.md) | [<img src="docs/media/r1_mujoco_rl.gif" alt="R1 walking forward, sideways, turning and backwards with a learned policy in MuJoCo" width="240">](docs/tutorials/r1_rl.md) |
+| **Gazebo** | [<img src="docs/media/go2_gazebo_rl.gif" alt="Go2 walking forward, sideways, turning and backwards with the same learned policy in Gazebo" width="240">](docs/tutorials/go2_rl.md) | [<img src="docs/media/r1_gazebo_rl.gif" alt="R1 walking forward, sideways and backwards with the same learned policy in Gazebo" width="240">](docs/tutorials/r1_rl.md) |
+| **Tutorial** | [Go2 with a learned policy](docs/tutorials/go2_rl.md): how it works, the training environment, the spec, training (100M steps, 1 h 41 min on an RTX 4070), export to ONNX, sim2sim in MuJoCo and Gazebo, running it as a mode, the real robot, customizing the training, problems | [R1 with a learned policy](docs/tutorials/r1_rl.md): what changes for a humanoid (legs only, gait clock, soft ankles, feet as bodies), training (200M steps, 5 h 35 min), picking the checkpoint with sim2sim, URDF limits and motor models for Gazebo |
 
 ## Documentation
 

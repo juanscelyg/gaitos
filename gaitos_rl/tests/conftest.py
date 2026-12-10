@@ -9,6 +9,7 @@ os.environ.setdefault('JAX_PLATFORMS', 'cpu')
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 GO2_FLAT = os.path.join(HERE, '..', 'specs', 'go2_flat.yaml')
+R1_FLAT = os.path.join(HERE, '..', 'specs', 'r1_flat.yaml')
 
 
 def pytest_collection_modifyitems(config, items):
@@ -31,3 +32,9 @@ def pytest_configure(config):
 def go2_spec():
     from gaitos_rl.spec import load_spec
     return load_spec(GO2_FLAT)
+
+
+@pytest.fixture(scope='session')
+def r1_spec():
+    from gaitos_rl.spec import load_spec
+    return load_spec(R1_FLAT)

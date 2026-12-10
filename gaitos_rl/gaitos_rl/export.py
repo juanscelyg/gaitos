@@ -3,6 +3,7 @@
 """Export a trained policy for gaitos_policy/PolicyController.
 
     python -m gaitos_rl.export runs/go2_flat [--checkpoint runs/go2_flat/checkpoints/<step>.pkl]
+                                             [--out <dir>]
 
 Writes runs/go2_flat/export/:
  - policy.onnx: observation [1, N] -> action [1, n]: the observation normalization learned in
@@ -93,6 +94,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('run')
     parser.add_argument('--checkpoint', help='a checkpoints/*.pkl instead of params.pkl')
+    parser.add_argument('--out', help='output folder (default: <run>/export)')
     args = parser.parse_args()
 
     import jax
@@ -129,7 +131,7 @@ def main():
     if worst > 1e-4:
         raise RuntimeError(f'the ONNX model differs from the JAX policy by {worst:g}')
 
-    out_dir = os.path.join(args.run, 'export')
+    out_dir = args.out or os.path.join(args.run, 'export')
     os.makedirs(out_dir, exist_ok=True)
     onnx_path = os.path.abspath(os.path.join(out_dir, 'policy.onnx'))
     with open(onnx_path, 'wb') as f:

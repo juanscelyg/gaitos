@@ -3,10 +3,15 @@
 """Velocity tracking (cmd_vel) in MJX with the gaitos robot model.
 
 What gaitos does at run time is reproduced here:
- - the MJCF of gaitos_mujoco, with only the foot-ground contacts (MJX does not collide boxes
-   and cylinders; a fall is detected by the base height and tilt instead);
- - the joint PD of gaitos (PdPassthrough + MujocoHardware): tau = kp (q* - q) - kd dq, clipped
-   to the actuator range, applied every physics step;
+ - the MJCF of gaitos_mujoco, with only the foot-ground contacts (the feet of the backend
+   file: geoms, or all the collision geoms of a body; a fall is detected by the base height and
+   tilt instead);
+ - the joint PD of gaitos (PdPassthrough + MujocoHardware): q* clamped to the URDF position
+   limits (minus the position_margin of the actuators), tau = kp (q* - q) - kd dq clamped to the
+   actuator range and to the URDF effort, applied every physics step; the joints that are not the policy's are
+   held as gaitos holds them: the robot joints in default_pose with the `gains` of the policy
+   (PolicyController), the model joints gaitos does not know where they start with the
+   hold_gains of the backend (MujocoHardware);
  - the PolicyController: observation terms with the same definitions, scales and clipping, and
    the target q* = default + action_scale * clip(action) held for control_dt.
 """
@@ -18,7 +23,8 @@ from brax.envs.base import Env, State
 from mujoco import mjx
 
 REWARDS = ('tracking_lin_vel', 'tracking_ang_vel', 'lin_vel_z', 'ang_vel_xy', 'orientation',
-           'torques', 'action_rate', 'feet_air_time', 'stand_still', 'pose', 'termination')
+           'torques', 'action_rate', 'feet_air_time', 'stand_still', 'pose', 'alive',
+           'feet_slip', 'feet_distance', 'feet_phase', 'termination')
 
 
 def quat_to_mat(q):
@@ -29,8 +35,31 @@ def quat_to_mat(q):
         [2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y)]])
 
 
+def foot_geoms(model, robot):
+    """[[geom ids] per foot]: the named geoms and the collision geoms of the named bodies"""
+    out = []
+    for name, foot in robot.feet.items():
+        ids = []
+        for g in foot['geoms']:
+            i = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_GEOM, g)
+            if i < 0:
+                raise ValueError(f'foot {name}: no geom {g} in {robot.mjcf}')
+            ids.append(i)
+        for b in foot['bodies']:
+            bid = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, b)
+            if bid < 0:
+                raise ValueError(f'foot {name}: no body {b} in {robot.mjcf}')
+            ids += [i for i in range(model.ngeom) if model.geom_bodyid[i] == bid and
+                    (model.geom_contype[i] or model.geom_conaffinity[i])]
+        if not ids:
+            raise ValueError(f'foot {name}: no collision geoms')
+        out.append(ids)
+    return out
+
+
 def training_model(spec):
-    """MjModel of the gaitos MJCF for MJX: no meshes, only foot-ground contacts, sim_dt"""
+    """MjModel of the gaitos MJCF for MJX: no meshes, only foot-ground contacts, sim_dt; and
+    the foot geoms ([[geom ids] per foot])"""
     robot = spec.robot
     ms = mujoco.MjSpec.from_file(robot.mjcf)
     for g in list(ms.geoms):
@@ -40,27 +69,35 @@ def training_model(spec):
         ms.delete(m)
     ms.option.timestep = float(spec.env['sim_dt'])
     model = ms.compile()
-    feet = {g for geoms in robot.feet.values() for g in geoms}
+    feet = foot_geoms(model, robot)
+    in_feet = {g for geoms in feet for g in geoms}
     floors = []
     for i in range(model.ngeom):
-        name = mujoco.mj_id2name(model, mujoco.mjtObj.mjOBJ_GEOM, i)
         if model.geom_type[i] == mujoco.mjtGeom.mjGEOM_PLANE:
             model.geom_contype[i], model.geom_conaffinity[i] = 1, 0
             floors.append(i)
-        elif name in feet:
+        elif i in in_feet:
             model.geom_contype[i], model.geom_conaffinity[i] = 0, 1
         else:
             model.geom_contype[i], model.geom_conaffinity[i] = 0, 0
     if not floors:
         raise ValueError(f'{robot.mjcf}: no ground plane')
-    return model
+    return model, feet
+
+
+def bottom_offset(model, g):
+    """Height of the centre of a geom over its lowest point, upright (sphere, capsule: radius;
+    box: half height)"""
+    if model.geom_type[g] == mujoco.mjtGeom.mjGEOM_BOX:
+        return float(model.geom_size[g, 2])
+    return float(model.geom_size[g, 0])
 
 
 class JoystickEnv(Env):
     def __init__(self, spec):
         self.spec = spec
         e = spec.env
-        self.mj_model = training_model(spec)
+        self.mj_model, foot_geom_ids = training_model(spec)
         self.sys = mjx.put_model(self.mj_model)
         m = self.mj_model
         self.dt = spec.control_dt
@@ -83,16 +120,71 @@ class JoystickEnv(Env):
         self.qadr = jp.array([m.jnt_qposadr[i] for i in jids])
         self.dadr = jp.array([m.jnt_dofadr[i] for i in jids])
         self.act = jp.array(acts)
-        gear = np.array([m.actuator_gear[a, 0] for a in acts])
-        limit = np.array([m.actuator_ctrlrange[a, 1] * gear[k] if m.actuator_ctrllimited[a] else 1e6
-                          for k, a in enumerate(acts)])
-        self.gear, self.tau_limit = jp.array(gear), jp.array(limit)
+
+        urdf = spec.robot.limits
+
+        def gear_limit(acts, names=None):
+            gear = np.array([m.actuator_gear[a, 0] for a in acts])
+            limit = np.array([m.actuator_ctrlrange[a, 1] * gear[k] if m.actuator_ctrllimited[a] else 1e6
+                              for k, a in enumerate(acts)])
+            if names:    # gaitos clamps the torque to the URDF effort too (R1: 60 Nm hips, knees)
+                effort = np.array([urdf.get(n, (0, 0, 0.0))[2] for n in names])
+                limit = np.where(effort > 0, np.minimum(limit, effort), limit)
+            return jp.array(gear), jp.array(limit)
+        self.gear, self.tau_limit = gear_limit(acts, spec.joints)
+        margin = spec.robot.position_margin
+        self.q_lo = jp.array([urdf[j][0] + margin if j in urdf else -1e9 for j in spec.joints])
+        self.q_hi = jp.array([urdf[j][1] - margin if j in urdf else 1e9 for j in spec.joints])
+
+        # Held joints: the other robot joints (default_pose, policy gains) and the actuated model
+        # joints that are not robot joints (where they start, backend hold_gains)
+        hold_j, hold_q, hold_kp, hold_kd, hold_names = [], [], [], [], []
+        for j, q, kp, kd in zip(spec.hold_joints, spec.hold_q, spec.hold_kp, spec.hold_kd):
+            i = mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_JOINT, j)
+            if i >= 0 and i in act_of:          # e.g. the R1 head is not in the MuJoCo model
+                hold_j.append(i)
+                hold_names.append(j)
+                hold_q.append(q)
+                hold_kp.append(kp)
+                hold_kd.append(kd)
+        known = set(spec.robot.joints)
+        for i, a in sorted(act_of.items()):
+            name = mujoco.mj_id2name(m, mujoco.mjtObj.mjOBJ_JOINT, i)
+            if name not in known:
+                hold_j.append(i)
+                hold_names.append(name)
+                hold_q.append(float(m.qpos0[m.jnt_qposadr[i]]))
+                hold_kp.append(spec.robot.hold_gains[0])
+                hold_kd.append(spec.robot.hold_gains[1])
+        self.hold_qadr = jp.array([m.jnt_qposadr[i] for i in hold_j], dtype=jp.int32)
+        self.hold_dadr = jp.array([m.jnt_dofadr[i] for i in hold_j], dtype=jp.int32)
+        self.hold_act = jp.array([act_of[i] for i in hold_j], dtype=jp.int32)
+        self.hold_q = jp.array(hold_q)
+        self.hold_kp, self.hold_kd = jp.array(hold_kp), jp.array(hold_kd)
+        self.hold_gear, self.hold_limit = gear_limit([act_of[i] for i in hold_j], hold_names)
 
         self.base_body = mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_BODY, spec.robot.base_body)
-        feet = [mujoco.mj_name2id(m, mujoco.mjtObj.mjOBJ_GEOM, g[0]) for g in spec.robot.feet.values()]
-        self.feet = jp.array(feet)
-        self.friction_geoms = jp.array(feet + [i for i in range(m.ngeom)
-                                               if m.geom_type[i] == mujoco.mjtGeom.mjGEOM_PLANE])
+        # Feet: [n_feet, max geoms] (padded with the first geom of the foot), the body of each
+        width = max(len(g) for g in foot_geom_ids)
+        self.feet = jp.array([g + [g[0]] * (width - len(g)) for g in foot_geom_ids])
+        self.feet_offset = jp.array([[bottom_offset(m, i) for i in g + [g[0]] * (width - len(g))]
+                                     for g in foot_geom_ids])
+        self.foot_body = jp.array([int(m.geom_bodyid[g[0]]) for g in foot_geom_ids])
+        self.n_feet = len(foot_geom_ids)
+        all_feet = [i for g in foot_geom_ids for i in g]
+        self.friction_geoms = jp.array(all_feet + [i for i in range(m.ngeom)
+                                                   if m.geom_type[i] == mujoco.mjtGeom.mjGEOM_PLANE])
+        gait = e.get('gait', {})
+        offsets = gait.get('offsets', [0.0] * self.n_feet)
+        if len(offsets) != self.n_feet:
+            raise ValueError(f'env.gait.offsets: {len(offsets)} values for {self.n_feet} feet')
+        self.gait_offsets = jp.array(offsets)
+        self.gait_duty = float(gait.get('duty', 0.5))
+        self.swing_height = float(gait.get('swing_height', 0.08))
+        self.phase_period = float(spec.policy.get('phase_period', 0.5))
+        pw = spec.rewards.get('pose_weights')
+        self.pose_weights = jp.array(np.ones(len(spec.joints)) if pw is None else
+                                     np.broadcast_to(np.asarray(pw, dtype=float), (len(spec.joints),)))
 
         self.default_q = jp.array(spec.default_q)
         self.action_scale = jp.array(spec.action_scale)
@@ -102,6 +194,8 @@ class JoystickEnv(Env):
         q0[0:3] = [0.0, 0.0, e['init_height']]
         q0[3:7] = [1.0, 0.0, 0.0, 0.0]
         q0[np.array(self.qadr)] = spec.default_q
+        if len(hold_j):
+            q0[np.array(self.hold_qadr)] = hold_q
         self.init_q = jp.array(q0)
         c = e['command']
         self.cmd_lo = jp.array([c['vx'][0], c['vy'][0], c['wz'][0]])
@@ -145,8 +239,8 @@ class JoystickEnv(Env):
             'command': self._sample_command(k_cmd),
             'last_act': jp.zeros(n),
             'step': jp.array(0, dtype=jp.int32),
-            'feet_air_time': jp.zeros(len(self.spec.robot.feet)),
-            'last_contact': jp.zeros(len(self.spec.robot.feet), dtype=bool),
+            'feet_air_time': jp.zeros(self.n_feet),
+            'last_contact': jp.zeros(self.n_feet, dtype=bool),
             'kp': self.kp * jax.random.uniform(k_kp, minval=kps[0], maxval=kps[1]),
             'kd': self.kd * jax.random.uniform(k_kd, minval=kds[0], maxval=kds[1]),
         }
@@ -192,16 +286,22 @@ class JoystickEnv(Env):
         rng, k_push, k_cmd, k_obs = jax.random.split(info['rng'], 4)
         clip_a = float(spec.policy.get('clip_actions', 1.0))
         a = jp.clip(action, -clip_a, clip_a)
-        target = self.default_q + self.action_scale * a
+        # PolicyController clamps the target to the joint limits, PdPassthrough to the margin
+        target = jp.clip(self.default_q + self.action_scale * a, self.q_lo, self.q_hi)
         kp, kd = info['kp'], info['kd']
 
         def substep(d, _):
             q = d.qpos[self.qadr]
             dq = d.qvel[self.dadr]
             tau = jp.clip(kp * (target - q) - kd * dq, -self.tau_limit, self.tau_limit)
-            d = d.replace(ctrl=d.ctrl.at[self.act].set(tau / self.gear))
+            ctrl = d.ctrl.at[self.act].set(tau / self.gear)
+            if self.hold_act.shape[0]:
+                th = self.hold_kp * (self.hold_q - d.qpos[self.hold_qadr]) - self.hold_kd * d.qvel[self.hold_dadr]
+                ctrl = ctrl.at[self.hold_act].set(jp.clip(th, -self.hold_limit, self.hold_limit) / self.hold_gear)
+            d = d.replace(ctrl=ctrl)
             return mjx.step(self.sys, d), tau
 
+        feet_before = state.pipeline_state.xpos[self.foot_body]
         data, taus = jax.lax.scan(substep, state.pipeline_state, None, length=self.n_substeps)
         tau = taus[-1]
 
@@ -215,8 +315,11 @@ class JoystickEnv(Env):
         q = data.qpos[self.qadr]
         cmd = info['command']
 
-        # Feet: in contact when the foot geom is near the ground (flat ground)
-        contact = data.geom_xpos[self.feet, 2] < e['contact_height']
+        # Feet: in contact when the centre of a foot geom is near the ground (flat ground)
+        geom_z = data.geom_xpos[self.feet, 2]                   # [n_feet, max geoms]
+        contact = jp.min(geom_z, axis=1) < e['contact_height']
+        clearance = jp.min(geom_z - self.feet_offset, axis=1)  # lowest point of each foot
+        feet_vel = (data.xpos[self.foot_body] - feet_before) / self.dt
         contact_filt = contact | info['last_contact']
         first_contact = (info['feet_air_time'] > 0.0) & contact_filt
         air_time = info['feet_air_time'] + self.dt
@@ -227,7 +330,22 @@ class JoystickEnv(Env):
         fallen = (g[2] > -jp.cos(e['max_tilt'])) | (data.qpos[2] < e['min_base_height'])
         fallen = fallen | jp.any(jp.isnan(data.qpos))
         sigma = w.get('tracking_sigma', 0.25)
-        dev = jp.sum(jp.square(q - self.default_q))
+        dev = jp.sum(self.pose_weights * jp.square(q - self.default_q))
+
+        # Gait phase (gait_phase of PolicyController): swing while the phase of a foot is below
+        # 1 - duty, with a sine height profile; standing still, both feet down
+        phase = jp.mod(step * self.dt / self.phase_period + self.gait_offsets, 1.0)
+        swing = 1.0 - self.gait_duty
+        z_des = jp.where(phase < swing, self.swing_height * jp.sin(jp.pi * phase / swing), 0.0) * moving
+        if self.n_feet == 2:
+            # Lateral distance between the feet in the heading frame: below min_feet_distance
+            rot = quat_to_mat(data.qpos[3:7])
+            yaw = jp.arctan2(rot[1, 0], rot[0, 0])
+            d = data.xpos[self.foot_body[0]] - data.xpos[self.foot_body[1]]
+            lateral = jp.abs(-jp.sin(yaw) * d[0] + jp.cos(yaw) * d[1])
+            r_dist = jp.clip(e.get('min_feet_distance', 0.0) - lateral, 0.0, None)
+        else:
+            r_dist = jp.zeros(())
         terms = {
             'tracking_lin_vel': jp.exp(-jp.sum(jp.square(cmd[:2] - v[:2])) / sigma),
             'tracking_ang_vel': jp.exp(-jp.square(cmd[2] - wv[2]) / sigma),
@@ -239,6 +357,10 @@ class JoystickEnv(Env):
             'feet_air_time': r_air,
             'stand_still': dev * ~moving,
             'pose': dev,
+            'alive': jp.ones(()),
+            'feet_slip': jp.sum(contact * jp.sum(jp.square(feet_vel[:, :2]), axis=1)),
+            'feet_distance': r_dist,
+            'feet_phase': jp.exp(-jp.sum(jp.square(clearance - z_des)) / 0.01),
             'termination': fallen.astype(jp.float32),
         }
         shaped = sum(w.get(k, 0.0) * terms[k] for k in REWARDS if k != 'termination')
@@ -257,22 +379,32 @@ class JoystickEnv(Env):
 
 
 def randomization_fn(env):
-    """Brax randomization_fn(sys, rng): friction (feet and ground together, as MuJoCo takes the
-    larger one of a contact) and the mass of the base, per environment"""
+    """Brax randomization_fn(sys, rng), per environment: friction (feet and ground together, as
+    MuJoCo takes the larger one of a contact), the mass of the base and, if the spec gives them,
+    the armature, damping and friction loss of the joints of the policy (absolute ranges, each
+    joint on its own): the motor models differ between simulators and the robot (the R1 MJCF
+    has armature 0.01, its Gazebo URDF none and 10 times the damping)"""
     r = env.spec.env.get('randomization', {})
     f_lo, f_hi = r.get('friction', [1.0, 1.0])
     m_lo, m_hi = r.get('base_mass', [0.0, 0.0])
+    joint = {k: r[k] for k in ('armature', 'joint_damping', 'joint_friction') if k in r}
+    field = {'armature': 'dof_armature', 'joint_damping': 'dof_damping', 'joint_friction': 'dof_frictionloss'}
+    dofs = env.dadr
 
     def fn(sys, rng):
         @jax.vmap
         def sample(key):
-            k1, k2 = jax.random.split(key)
+            k1, k2, k3 = jax.random.split(key, 3)
             mu = jax.random.uniform(k1, minval=f_lo, maxval=f_hi)
-            friction = sys.geom_friction.at[env.friction_geoms, 0].set(mu)
-            mass = sys.body_mass.at[env.base_body].add(jax.random.uniform(k2, minval=m_lo, maxval=m_hi))
-            return friction, mass
-        friction, mass = sample(rng)
+            out = {'geom_friction': sys.geom_friction.at[env.friction_geoms, 0].set(mu),
+                   'body_mass': sys.body_mass.at[env.base_body].add(
+                       jax.random.uniform(k2, minval=m_lo, maxval=m_hi))}
+            for key_j, (name, (lo, hi)) in zip(jax.random.split(k3, max(1, len(joint))), joint.items()):
+                v = jax.random.uniform(key_j, (dofs.shape[0],), minval=lo, maxval=hi)
+                out[field[name]] = getattr(sys, field[name]).at[dofs].set(v)
+            return out
+        values = sample(rng)
         in_axes = jax.tree_util.tree_map(lambda _: None, sys)
-        in_axes = in_axes.tree_replace({'geom_friction': 0, 'body_mass': 0})
-        return sys.tree_replace({'geom_friction': friction, 'body_mass': mass}), in_axes
+        in_axes = in_axes.tree_replace({k: 0 for k in values})
+        return sys.tree_replace(values), in_axes
     return fn

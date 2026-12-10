@@ -3,6 +3,7 @@
 """Run an exported policy in gaitos (MuJoCo or Gazebo backend) and measure how well it follows commands.
 
     python3 -m gaitos_rl.sim2sim runs/go2_flat/export/go2_policy.yaml [--sim gazebo] [--hold 6]
+    python3 -m gaitos_rl.sim2sim runs/r1_flat/export/r1_policy.yaml [--sim gazebo]
 
 Uses the system Python with the gaitos workspace sourced (rclpy), not the training venv. It
 launches `gaitos_mujoco sim.launch.py` (or `gaitos_gazebo`, headless, with --sim gazebo: another
@@ -23,7 +24,11 @@ import subprocess
 import sys
 import time
 
-DEFAULT_COMMANDS = '0.5,0,0;1.0,0,0;0,0.4,0;0,0,0.8;-0.4,0,0;0.6,0,0.5;0,0,0'
+# Per robot, within the commands each spec trains on: commands and the lowest base height
+DEFAULTS = {
+    'go2': ('0.5,0,0;1.0,0,0;0,0.4,0;0,0,0.8;-0.4,0,0;0.6,0,0.5;0,0,0', 0.15),
+    'r1': ('0.3,0,0;0.6,0,0;0,0.2,0;0,0,0.6;-0.3,0,0;0.4,0,0.4;0,0,0', 0.45),
+}
 
 
 def parse_commands(text):
@@ -45,18 +50,26 @@ def tilt(q):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('params', help='the exported <robot>_policy.yaml')
-    parser.add_argument('--robot', default='go2')
+    parser.add_argument('--robot', help='default: <robot> of the <robot>_policy.yaml name')
     parser.add_argument('--sim', choices=('mujoco', 'gazebo'), default='mujoco',
                         help='gaitos_mujoco or gaitos_gazebo (headless)')
     parser.add_argument('--model', default='', help='model variant of gaitos_mujoco')
-    parser.add_argument('--commands', default=DEFAULT_COMMANDS, help='vx,vy,wz;vx,vy,wz;...')
+    parser.add_argument('--commands', help='vx,vy,wz;vx,vy,wz;... (default: per robot)')
     parser.add_argument('--hold', type=float, default=6.0, help='seconds per command (sim time)')
     parser.add_argument('--mode', default='locomotion_rl')
-    parser.add_argument('--min-height', type=float, default=0.15)
+    parser.add_argument('--min-height', type=float, help='[m] default: 0.15 Go2, 0.45 R1')
     parser.add_argument('--max-tilt', type=float, default=0.8)
     parser.add_argument('--real-time-factor', type=float, default=1.0)
     parser.add_argument('--no-launch', action='store_true', help='gaitos is already running')
     args = parser.parse_args()
+    if not args.robot:
+        name = os.path.basename(args.params)
+        if not name.endswith('_policy.yaml'):
+            parser.error('--robot: the params file is not <robot>_policy.yaml')
+        args.robot = name[:-len('_policy.yaml')]
+    commands_default, height_default = DEFAULTS.get(args.robot, DEFAULTS['go2'])
+    args.commands = args.commands or commands_default
+    args.min_height = height_default if args.min_height is None else args.min_height
 
     import rclpy
     from gaitos_msgs.srv import SetMode

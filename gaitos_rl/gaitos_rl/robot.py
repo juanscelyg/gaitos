@@ -47,14 +47,29 @@ class RobotDescription:
     poses: dict           # SRDF group_state name -> {joint: value}
     mjcf: str             # MuJoCo scene of gaitos_mujoco
     base_body: str
-    feet: dict            # foot name -> [geom names]
+    feet: dict            # foot name -> {'geoms': [geom names], 'bodies': [body names]}
     config: dict = field(default_factory=dict)   # ros__parameters of the robot file
+    hold_gains: tuple = (100.0, 2.0)   # kp, kd of the model joints gaitos does not know
+    limits: dict = field(default_factory=dict)   # joint -> (lower, upper, effort) of the URDF
+    position_margin: float = 0.0       # of the actuators (PdPassthrough): targets stay inside
 
     def pose(self, name, joints=None):
         if name not in self.poses:
             raise KeyError(f'no pose {name} in the SRDF of {self.name} ({", ".join(self.poses)})')
         p = self.poses[name]
         return [p[j] for j in (joints or self.joints)]
+
+
+def urdf_limits(urdf):
+    """joint -> (lower, upper, effort) of a URDF: the limits gaitos enforces on every backend
+    (targets clamped to the position limits, torques to the effort)"""
+    out = {}
+    for j in ET.parse(urdf).getroot().iter('joint'):
+        lim = j.find('limit')
+        if lim is not None and j.get('type') in ('revolute', 'prismatic'):
+            out[j.get('name')] = (float(lim.get('lower', '-inf')), float(lim.get('upper', 'inf')),
+                                  float(lim.get('effort', '0')))
+    return out
 
 
 def srdf_poses(path):
@@ -115,8 +130,17 @@ def load_robot(robot):
     srdf = resolve(r['srdf'])
     joints = r.get('joints') or srdf_group(srdf, 'all', resolve(r['urdf']))
     hw = mujoco_params['hardware']
-    feet = {name: v.get('geoms', [name]) for name, v in hw.get('feet', {}).items()}
+    # A foot is geoms (Go2: the foot spheres) or bodies (R1: all the collision geoms of the
+    # ankle link), as in the MuJoCo backend file
+    feet = {name: {'geoms': list(v.get('geoms', [] if v.get('bodies') else [name])),
+                   'bodies': list(v.get('bodies', []))}
+            for name, v in hw.get('feet', {}).items()}
+    hold = hw.get('hold_gains', {})
+    margins = [a.get('position_margin', 0.0) for a in config.get('actuators', {}).values()
+               if isinstance(a, dict)]
     return RobotDescription(
         name=r.get('name', robot), joints=list(joints), poses=srdf_poses(srdf),
         mjcf=resolve(hw['model']), base_body=hw.get('base_body', r.get('base_link', 'base')),
-        feet=feet, config=config)
+        feet=feet, config=config,
+        hold_gains=(float(hold.get('kp', 100.0)), float(hold.get('kd', 2.0))),
+        limits=urdf_limits(resolve(r['urdf'])), position_margin=float(max(margins, default=0.0)))

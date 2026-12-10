@@ -39,8 +39,10 @@ The controllers are `gaitos::ControllerBase` plugins and the estimators `gaitos:
   training environment) it builds the observation from configurable terms (`base_lin_vel`,
   `base_ang_vel`, `projected_gravity`, `velocity_command`, `joint_pos`, `joint_vel`,
   `last_action`, `gait_phase`, with scales and clipping), maps the policy joint order to the
-  robot one and holds `q = default + action_scale · action` for the joint PD (`gains`). A mode
-  that uses it, e.g. `locomotion_rl` (`LocomotionMode`), gives it the `cmd_vel` velocity.
+  robot one and holds `q = default + action_scale · action` for the joint PD (`gains`); the
+  joints that are not the policy's are held in `default_pose` (the R1 policy moves the legs and
+  holds waist and arms). A mode that uses it, e.g. `locomotion_rl` (`LocomotionMode`), gives it
+  the `cmd_vel` velocity. Tutorials: [Go2](tutorials/go2_rl.md), [R1](tutorials/r1_rl.md).
   Example and its checks: [gaitos_policy/README.md](../gaitos_policy/README.md). The gaitos node
   does not train: training runs in [`gaitos_rl`](../gaitos_rl/README.md) (MuJoCo MJX + Brax PPO
   in its own Python venv), whose spec holds these same parameters, and its export writes the
