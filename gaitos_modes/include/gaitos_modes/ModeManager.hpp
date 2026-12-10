@@ -51,7 +51,7 @@ public:
   void set_change_callback(ChangeCallback cb) {callback_ = std::move(cb);}
 
   /**
-   * @brief Request a mode
+   * @brief Request a mode. Requesting the active mode succeeds and does not restart it.
    */
   CommandResult request(const std::string & name, const RobotState & state);
 

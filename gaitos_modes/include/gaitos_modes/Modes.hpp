@@ -49,7 +49,9 @@ private:
  * @class PostureMode
  * @brief Moves the joints to one or several SRDF poses in sequence (Unitree StandUp,
  * StandDown, Sit, RecoveryStand, R1 Squat...). Each step interpolates (smoothstep) from the
- * previous pose (the measured joints for the first one) in `duration` s.
+ * previous pose in `duration` s. The first one starts from the measured joints shifted so
+ * that the mode's gains keep the torque the previous command was applying (no torque jump
+ * when entered from a loaded stance; the measured joints when entered from a passive mode).
  *
  * @code{.yaml}
  * stand_up:
@@ -79,6 +81,7 @@ private:
     std::vector<double> q;
     double duration;
   };
+  static constexpr double kMaxStartOffset = 0.3;   ///< [rad] bound of the torque-matching offset
   std::vector<Step> steps_;
   gaitos::JointGains gains_;
   std::vector<double> start_;

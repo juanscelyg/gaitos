@@ -169,6 +169,32 @@ TEST(Mujoco, R1StandsAndSquats)
   EXPECT_LT(tilt_angle(truth(g).orientation), 0.3);
 }
 
+TEST(Mujoco, R1PostureModesKeepHoldingTorque)
+{
+  if (!r1_assets())
+  {
+    GTEST_SKIP() << "gaitos_description was built with GAITOS_FETCH_ASSETS=OFF";
+  }
+  Gaitos g;
+  g.configure(testutil::make_params(testutil::robot_files(std::string(GAITOS_SOURCE_DIR), "r1", {"gaitos_mujoco/params/r1_mujoco.yaml"})));
+  ASSERT_TRUE(g.start());
+  run(g, 1.0);
+  // Requesting the active posture mode again (it used to restart from the sagged joints)
+  request(g, "stand_up");
+  run(g, 3.0);
+  EXPECT_EQ(g.state().mode, "stand_up");
+  EXPECT_GT(truth(g).position.z(), 0.6);
+  EXPECT_LT(tilt_angle(truth(g).orientation), 0.15);
+
+  // Posture to posture from a loaded stance: squat and back up
+  request(g, "squat");
+  run(g, 3.0);
+  request(g, "stand_up");
+  run(g, 3.0);
+  EXPECT_GT(truth(g).position.z(), 0.6);
+  EXPECT_LT(tilt_angle(truth(g).orientation), 0.15);
+}
+
 TEST(Mujoco, NaoStandsFromCrouch)
 {
   if (!nao_assets()) {

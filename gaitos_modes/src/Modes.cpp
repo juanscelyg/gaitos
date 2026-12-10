@@ -62,7 +62,24 @@ bool PostureMode::on_initialize()
 
 void PostureMode::enter(const gaitos::RobotState & state)
 {
+  // Start from the position at which the new gains reproduce the static torque the previous
+  // command was applying (gravity holding), not from the measured joints: with the measured
+  // ones the holding torque would drop to zero at entry and a loaded robot would sag. From a
+  // passive mode (kp = effort = 0) this is the measured position.
   start_ = state.joints.position;
+  const auto & prev = state.command;
+  if (prev.size() == start_.size()) {
+    for (std::size_t i = 0; i < start_.size(); ++i) {
+      const double kp = i < gains_.kp.size() ? gains_.kp[i] : 0.0;
+      if (kp <= 0.0) {
+        continue;
+      }
+      const double tau = prev.kp[i] * (prev.position[i] - start_[i]) + prev.effort[i];
+      if (std::isfinite(tau)) {
+        start_[i] += std::clamp(tau / kp, -kMaxStartOffset, kMaxStartOffset);
+      }
+    }
+  }
   elapsed_ = 0.0;
   last_time_ = state.time;
   // Joints not in the poses keep their position at entry

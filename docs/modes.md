@@ -25,7 +25,10 @@ The R1 has `zero_torque`, `damp`, `stand_up`, `squat`, `balance_stand`, `locomot
 gait); the NAO `stand_init`, `crouch` and `balance_stand` (NAOqi postures).
 
 Mode rules (parameters of each mode): `allowed_from`, `next` (mode when it finishes),
-`on_twist`, `controller`. The safe mode (`damp`) is entered on fall detection
+`on_twist`, `controller`. Asking for the active mode succeeds and does not restart it. A
+`PostureMode` starts its interpolation where its gains keep the torque the previous mode was
+applying (the measured joints after a passive mode), so entering it from a loaded stance does
+not drop the robot. The safe mode (`damp`) is entered on fall detection
 (`safety.max_tilt`), on a failed mode, on a failed controller, on joint limits, on the
 remote emergency stop or after `max_hardware_failures` failed reads.
 

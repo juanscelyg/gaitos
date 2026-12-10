@@ -286,7 +286,6 @@ As for the Go2 ([problems](go2_rl.md#11-problems)), and:
 | it walks with one foot dragging or hopping | without the gait clock; with it, more `feet_phase` |
 | falls in sim2sim, fine in training | the knees, hands or body touch the ground in the full model (training has only the feet), or the arms swing on the soft hold gains; try earlier checkpoints |
 | fine in MuJoCo, falls in Gazebo | the motor models differ (armature, damping): `armature`, `joint_damping`, `joint_friction` in `env.randomization` |
-| falls at once in a clip or by hand, before the policy starts | `stand_up` asked again while already in `stand_up`: go to `locomotion_rl` directly |
 
 ## 10. Remake the clips
 
@@ -302,6 +301,5 @@ CAM="0.6 -3.5 1.0 0 0.1 1.5708" docs/tools/record_gazebo.sh r1 empty_fine docs/m
   wait:20 mode:locomotion_rl wait:1 vel:0.3,0,0 wait:5 vel:0,0.2,0 wait:4 vel:-0.3,0,0 wait:4 stop wait:3
 ```
 
-The R1 starts in `stand_up` and standing: the clips go to `locomotion_rl` directly. Asking for
-`stand_up` again while it is already in `stand_up` restarts the transition, and in MuJoCo the
-R1 fell (asked at 0.5 s).
+The R1 starts in `stand_up` and standing: the clips go to `locomotion_rl` directly (asking for
+`stand_up` again is accepted and changes nothing).

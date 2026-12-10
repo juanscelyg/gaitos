@@ -120,8 +120,8 @@ over (−0.8 falls forward, −0.78 back: no fixed pose holds it), and so does a
 
 ## 7. Known issues
 
-- `squat` → `stand_up` falls: the interpolation between the two postures tips the robot.
-  Go through `balance_stand` or `damp` + `stand_up` with the robot held.
+- `stand_up` and `squat` are fixed postures without balance: a push or an arm held forward
+  tips the robot. Use `balance_stand` to stand with balance.
 
 ## 8. Remake the clips
 

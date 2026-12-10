@@ -58,7 +58,6 @@ See [R1 in MuJoCo](r1_mujoco.md#5-unitree_r1-against-this-simulation).
 
 - Walking forward works (≈1 m in the launch runs); long walks fall after 15–20 s and turning
   in place falls in Gazebo. In MuJoCo both work.
-- `squat` → `stand_up` falls (as in MuJoCo).
 
 ## 6. Remake the clip
 

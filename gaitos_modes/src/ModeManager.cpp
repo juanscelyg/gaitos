@@ -104,6 +104,9 @@ CommandResult ModeManager::request(const std::string & name, const RobotState & 
   if (it == modes_.end()) {
     return CommandResult::fail("unknown mode " + name);
   }
+  if (name == current_) {
+    return CommandResult::ok(name + " (already active)");   // not restarted
+  }
   const auto & allowed = it->second.allowed_from;
   if (!allowed.empty() && std::find(allowed.begin(), allowed.end(), current_) == allowed.end()) {
     return CommandResult::fail("mode " + name + " cannot be entered from " + current_);
