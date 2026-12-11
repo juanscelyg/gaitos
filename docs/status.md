@@ -20,14 +20,17 @@ Verified on this machine with ROS 2 rolling (`colcon test`: 64 tests, plus launc
   policy); `gaitos_rl`: 13 pytest tests on the CPU. Only flat ground; not tried on the robot.
 - R1 with a learned policy (`gaitos_rl` `r1_flat`): the 12 leg joints (waist and arms held in
   `stand`), 47 observations with a gait clock; 200M steps (4096 MJX environments, RTX 4070,
-  5 h 35 min, ≈10k steps/s; reward 35.0, episodes 843 of 1000 with every randomization on);
+  5 h 40 min, ≈10k steps/s; reward 32.2, episodes 797 of 1000 with every randomization on);
   export checked against JAX (5.4e-06). Torque and targets clamped to the URDF as in gaitos;
-  motor models (armature, damping, friction) randomized. `sim2sim` in `gaitos_mujoco`: 7
-  commands with no fall (pelvis ≥ 0.716 m, tilt ≤ 0.23 rad), mean error 0.14 (vx 0.6 → 0.59,
-  wz 0.6 → 0.31). In `gaitos_gazebo` (`empty_fine`): no fall (pelvis ≥ 0.711 m), mean error
-  0.55: ±0.3 m/s and sideways right, from 0.4 m/s it drifts sideways and turns, it hardly turns
-  in place. Checkpoints evaluated every 10M steps: all pass in MuJoCo, 13 of 15 in Gazebo.
-  `gaitos_rl`: 20 pytest tests. Legs only; not tried on the robot.
+  motor models (armature, damping, friction), PD damping (×0.8–1.5) and action latency
+  (0–12 ms) randomized; smooth actions (`action_rate`, `joint_acc`). `sim2sim`, 7 commands, no
+  fall: `gaitos_mujoco` mean error 0.14 (pelvis ≥ 0.687 m, tilt ≤ 0.32 rad), `gaitos_gazebo`
+  (`empty_fine`) 0.13 (pelvis ≥ 0.684 m; 0.14 repeated, 0.09 with other commands): vx 0.6 →
+  0.48, wz 0.6 → 0.67 (−0.6 → −0.58), 0.4 m/s turning 0.4 → 0.39 / 0.31. It does not walk
+  sideways or backwards. Of the last five checkpoints all pass in MuJoCo, only the last follows
+  the commands in Gazebo. The previous run (`r1_flat_v3`: error 0.55 in Gazebo, sideways drift
+  and yaw) chattered at ~10 Hz, which Gazebo turned into a ~6 Hz wobble. `gaitos_rl`: 22 pytest
+  tests. Legs only; not tried on the robot.
 - Go2, `ros2 launch gaitos_gazebo sim.launch.py`: node inside gz-sim, services, `cmd_vel`
   walking, `/clock`, the whole MuJoCo sequence of the quick start (body pose, walking, goal
   relative to the body, convex MPC walking and stopping, stand down).

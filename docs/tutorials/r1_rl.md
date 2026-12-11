@@ -12,12 +12,12 @@ it links to the Go2 page.
 
 | MuJoCo (the physics of the training) | Gazebo (a physics the policy never saw) |
 |:---:|:---:|
-| ![R1 walking forward, sideways, turning and backwards with a learned policy in MuJoCo](../media/r1_mujoco_rl.gif) | ![R1 walking forward, sideways and backwards with the same learned policy in Gazebo](../media/r1_gazebo_rl.gif) |
-| locomotion_rl → 0.6 m/s → 0.2 m/s sideways → 0.6 rad/s → 0.4 m/s turning 0.4 rad/s → −0.3 m/s → stop | locomotion_rl → 0.3 m/s → 0.2 m/s sideways → −0.3 m/s → stop |
+| ![R1 walking forward, turning in place both ways and turning while walking with a learned policy in MuJoCo](../media/r1_mujoco_rl.gif) | ![R1 walking forward, turning in place and turning while walking with the same learned policy in Gazebo](../media/r1_gazebo_rl.gif) |
+| locomotion_rl → 0.6 m/s → 0.6 rad/s → 0.4 m/s turning 0.4 rad/s → −0.6 rad/s → 0.3 m/s → stop | locomotion_rl → 0.3 m/s → 0.6 rad/s → 0.3 m/s turning 0.4 rad/s → stop |
 
-The same policy and parameter file in both (200M steps, 5 h 35 min on an RTX 4070). In MuJoCo
-it follows the commands; in Gazebo it walks without falling but turns when it should not (see
-[sim2sim](#5-check-it-in-gaitos-sim2sim)).
+The same policy and parameter file in both (200M steps, 5 h 40 min on an RTX 4070). It follows
+forward walking and turning in both simulators with the same error (0.14 and 0.13, see
+[sim2sim](#5-check-it-in-gaitos-sim2sim)); it does not walk sideways or backwards.
 
 ```
                  gaitos_rl (own Python venv, GPU)                           gaitos (ROS 2)
@@ -35,11 +35,12 @@ specs/r1_flat.yaml ─train─▶ params.pkl ─export─▶ policy.onnx + r1_po
 | Observation | 45: angular velocity, gravity, command, joint positions, velocities, last action | 47: the same + `gait_phase` (sin, cos of a 0.8 s clock) |
 | PD gains | 35 / 0.5 | hips 100 / 2, knees 150 / 4, ankles 40 / 2 (unitree_rl_gym G1) |
 | Feet in training | 4 spheres (geoms) | 2 bodies: a box and 4 spheres each |
-| Extra rewards | `feet_air_time` | `feet_phase`, `feet_slip`, `feet_distance`, `alive`, per-joint `pose_weights` |
+| Extra randomization | | `armature`, `joint_damping`, `joint_friction`, `action_delay`, a wide `kd_scale` |
+| Extra rewards | `feet_air_time` | `feet_phase`, `feet_slip`, `feet_distance`, `alive`, `joint_acc`, per-joint `pose_weights` |
 | Network | 4 × 128 | 512-256-128 (policy and value) |
 | Commands | vx ±1, vy ±0.5, wz ±1 | vx −0.5…0.8, vy ±0.3, wz ±0.8 |
 | Physics speed (MJX, 4096 robots) | 199k steps/s | 81k steps/s (2.5× slower) |
-| Training | 100M steps, 1 h 41 min | 200M steps, 5 h 35 min |
+| Training | 100M steps, 1 h 41 min | 200M steps, 5 h 40 min |
 
 Why each change:
 
@@ -76,7 +77,7 @@ sourced, the training venv made once with `scripts/setup_env.sh`, and the tests:
 cd ~/ws/legged_ws && source install/setup.bash
 cd src/gaitos/gaitos_rl
 PY=~/ws/legged_ws/.venvs/gaitos_rl/bin/python
-PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 $PY -m pytest tests      # 20 passed (tests/test_r1.py: the R1)
+PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 $PY -m pytest tests      # 22 passed (tests/test_r1.py: the R1)
 ```
 
 ## 2. The spec
@@ -109,13 +110,17 @@ env:
   min_feet_distance: 0.11         # 0.14 in `stand`
   gait: {offsets: [0.0, 0.5], duty: 0.55, swing_height: 0.07}
   randomization:                  # as the Go2 (friction, mass, PD gains, pushes), and:
+    kd_scale: [0.8, 1.5]          # wide: see "A policy that wobbled in Gazebo"
     armature: [0.0, 0.02]         # motor models of the leg joints: the MJCF and the Gazebo URDF
     joint_damping: [0.001, 0.05]  # differ, see "Pick the checkpoint with sim2sim"
     joint_friction: [0.05, 0.2]
+    action_delay: [0.0, 0.012]    # [s] latency of each new target
 rewards:
   tracking_sigma: 0.1             # narrower than the Go2 (0.25): see "a first run" below
   tracking_lin_vel: 2.0
-  tracking_ang_vel: 1.0
+  tracking_ang_vel: 1.5
+  action_rate: -0.1               # 10 times the Go2: smooth actions
+  joint_acc: -2.5e-7
   feet_phase: 1.0
   feet_slip: -0.25
   feet_distance: -10.0
@@ -139,7 +144,7 @@ check is cheap: compare the per-step tracking reward of `progress.csv` (the colu
 `episode_length` and by the weight) with what standing still would earn for the command
 ranges.
 
-## 3. Train (5 h 35 min on an RTX 4070)
+## 3. Train (5 h 40 min on an RTX 4070)
 
 A short run first (~15 min, 4 of them compiling) to check the GPU and the memory:
 
@@ -157,20 +162,20 @@ The run of this tutorial (200M steps, 4096 environments, 10k steps/s):
 
 | Steps | Reward | Episode (of 1000) | Linear tracking per step | Angular tracking per step |
 |---:|---:|---:|---:|---:|
-| 0 | −0.8 | 42 | 0.17 | 0.11 |
-| 10M | 2.4 | 135 | 0.38 | 0.16 |
-| 20M | 15.8 | 511 | 0.46 | 0.19 |
-| 50M | 25.8 | 803 | 0.44 | 0.24 |
-| 101M | 35.1 | 870 | 0.57 | 0.32 |
-| 152M | 37.8 | 896 | 0.59 | 0.35 |
-| 203M | 35.0 | 843 | 0.57 | 0.37 |
+| 0 | −0.9 | 42 | 0.17 | 0.10 |
+| 10M | 1.0 | 119 | 0.33 | 0.16 |
+| 20M | 6.3 | 249 | 0.45 | 0.23 |
+| 50M | 13.4 | 716 | 0.27 | 0.24 |
+| 101M | 20.5 | 757 | 0.39 | 0.31 |
+| 152M | 29.1 | 796 | 0.55 | 0.37 |
+| 203M | 32.2 | 797 | 0.60 | 0.39 |
 
 The tracking columns are the per-step value of the reward (1 is perfect tracking; standing still
 earns ≈0.39 and ≈0.33). They are measured with every randomization on (pushes, friction, mass, PD
-gains, motor models), so they are lower than what the robot does in a plain simulation: compare
-with sim2sim, not with the Go2 table. A run of the same spec without the motor-model
-randomization and without the URDF torque limits reached 60.6 / 987 and 0.81 / 0.68, and fell in
-Gazebo.
+gains, motor models, latency), so they are lower than what the robot does in a plain simulation:
+compare with sim2sim, not with the Go2 table. The smoothness penalties make the reward lower and
+slower to rise than without them (the run without `joint_acc` and with `action_rate` −0.01 reached
+35 at 203M), and around 50–100M the policy stepped in place: let it run to the end.
 
 ## 4. Export
 
@@ -199,21 +204,31 @@ leaves `locomotion_rl`. The policy of this tutorial:
 
 | Command vx vy wz | MuJoCo: measured | error | Gazebo: measured | error |
 |---|---|---:|---|---:|
-| 0.3, 0, 0 | 0.16, 0.02, 0.06 | 0.16 | 0.17, 0.02, −0.10 | 0.16 |
-| 0.6, 0, 0 | 0.59, 0.08, 0.01 | 0.08 | 0.13, 0.86, −0.59 | 1.14 |
-| 0, 0.2, 0 | 0.03, 0.13, −0.08 | 0.11 | 0.03, 0.09, −0.20 | 0.23 |
-| 0, 0, 0.6 | −0.02, −0.00, 0.31 | 0.29 | 0.00, −0.00, 0.06 | 0.54 |
-| −0.3, 0, 0 | −0.14, −0.03, −0.10 | 0.19 | −0.19, −0.04, −0.11 | 0.16 |
-| 0.4, 0, 0.4 | 0.30, 0.01, 0.33 | 0.12 | 0.16, 0.78, −0.94 | 1.57 |
-| 0, 0, 0 | 0.00, −0.00, 0.01 | 0.01 | −0.00, −0.00, 0.02 | 0.02 |
-| | pelvis ≥ 0.716 m, tilt ≤ 0.23 rad | **0.14** | pelvis ≥ 0.711 m, tilt ≤ 0.26 rad | **0.55** |
+| 0.3, 0, 0 | 0.20, 0.05, 0.00 | 0.11 | 0.23, 0.02, −0.01 | 0.08 |
+| 0.6, 0, 0 | 0.49, −0.05, −0.06 | 0.13 | 0.48, −0.06, 0.02 | 0.14 |
+| 0, 0.2, 0 | 0.01, 0.01, −0.06 | 0.20 | 0.02, 0.03, −0.09 | 0.19 |
+| 0, 0, 0.6 | 0.02, −0.03, 0.48 | 0.13 | 0.04, −0.09, 0.67 | 0.12 |
+| −0.3, 0, 0 | −0.01, 0.01, 0.01 | 0.29 | −0.01, 0.02, −0.05 | 0.30 |
+| 0.4, 0, 0.4 | 0.37, 0.02, 0.30 | 0.10 | 0.39, 0.02, 0.31 | 0.09 |
+| 0, 0, 0 | −0.00, 0.00, −0.02 | 0.02 | −0.02, −0.01, 0.01 | 0.02 |
+| | pelvis ≥ 0.687 m, tilt ≤ 0.32 rad | **0.14** | pelvis ≥ 0.684 m, tilt ≤ 0.34 rad | **0.13** |
 
-- **MuJoCo**: it follows every command, a bit slow at 0.3 m/s and when turning in place.
-- **Gazebo**: it never falls, and slow walking (±0.3 m/s, sideways) is right, but from 0.4 m/s
-  forward it drifts sideways and turns right, and it hardly turns in place. The masses, centres
-  of mass and joints of the two models match (29.1 kg against 28.9 kg, symmetric), so the cause
-  is most likely the contact of the feet (four 1 cm spheres) in the Gazebo physics. Use the
-  policy in Gazebo only for slow walking, or train with more contact randomization.
+- **Both simulators give the same**: forward walking, turning in place (both ways: −0.58 for
+  −0.6 in Gazebo) and turning while walking; it stops and stands still with a zero command.
+- **Not learned**: walking sideways and backwards (it steps in place). The run with a smaller
+  `action_rate` and no `joint_acc` did both in MuJoCo (0.13 m/s sideways, −0.14 m/s back).
+
+**A policy that wobbled in Gazebo.** The run before this spec (`action_rate` −0.01 only,
+`kd_scale` 0.9–1.1, no latency) had an error of 0.14 in MuJoCo but 0.55 in Gazebo: from 0.4 m/s
+it drifted sideways (0.86 m/s for 0.6 forward) and turned right, and it hardly turned in place.
+The feet, the plugin and the physics engine were not the cause (the same with heel spheres and a
+toe box, and with the bullet-featherstone engine). Recording the joints in both simulators
+showed it: that policy chattered at ~10 Hz, harmless in MuJoCo, but in Gazebo the chatter became
+a ~6 Hz wobble 2–3 times larger (body roll rate 1.2 rad/s against 0.4) that twisted the feet. A
+small joint test without the policy showed why: in Gazebo the body rocks more on the feet (+20 %
+roll, +60 % pitch) and the joints lag ~20 ms more at 3 Hz. Doubling the leg `kd` at run time
+removed the drift but halved the speed. The fix was the training: a 10 times stronger
+`action_rate`, `joint_acc`, a wide `kd_scale` and `action_delay`.
 
 **Pick the checkpoint with sim2sim.** The training keeps a checkpoint every 10M steps
 (`runs/r1_flat/checkpoints`); `export --out` exports one to its own folder. The two runs of the
@@ -222,7 +237,8 @@ R1 gave:
 | Run | MuJoCo | Gazebo |
 |---|---|---|
 | without motor-model randomization, torque limits of the MJCF | passed from 81M to 152M (best 122M, error 0.08); fell at 162M, 182M, 193M, 203M | fell (122M) |
-| this spec (URDF torque limits, motor models randomized) | passed every checkpoint from 61M to 203M (best 193M and 203M, error 0.14) | passed 13 of 15 (fell at 122M, 132M); best 203M (error 0.55) |
+| URDF torque limits, motor models randomized (`runs/r1_flat_v3`) | passed every checkpoint from 61M to 203M (best 193M and 203M, error 0.14) | passed 13 of 15 (fell at 122M, 132M); best 203M (error 0.55, drift) |
+| this spec (+ smooth actions, latency, wide `kd_scale`) | 152M to 203M passed (0.14–0.35) | 152M 0.18; 172M and 193M ran away backwards (1.1, 1.3); 182M fell; **203M 0.13** (0.14 repeated, 0.09 with other commands) |
 
 Two changes made the difference in Gazebo. **The limits of gaitos**: gaitos clamps the torque
 to the `effort` of the URDF (60 N·m at the hips and knees of the R1, where the MJCF allows 88 and
@@ -230,7 +246,8 @@ to the `effort` of the URDF (60 N·m at the hips and knees of the R1, where the 
 models**: the MJCF joints have armature 0.01, damping 0.001 and friction 0.1, the Gazebo URDF no
 armature and damping 0.01; `env.randomization` draws `armature`, `joint_damping` and
 `joint_friction` of the leg joints for each robot. The last checkpoint is not always the best:
-in the first run the late ones fell in gaitos MuJoCo while the training curves kept rising.
+in the first run the late ones fell in gaitos MuJoCo while the training curves kept rising, and
+in this one only the last passed in Gazebo. Check every candidate in both simulators.
 
 ## 6. Run it
 
@@ -286,6 +303,8 @@ As for the Go2 ([problems](go2_rl.md#11-problems)), and:
 | it walks with one foot dragging or hopping | without the gait clock; with it, more `feet_phase` |
 | falls in sim2sim, fine in training | the knees, hands or body touch the ground in the full model (training has only the feet), or the arms swing on the soft hold gains; try earlier checkpoints |
 | fine in MuJoCo, falls in Gazebo | the motor models differ (armature, damping): `armature`, `joint_damping`, `joint_friction` in `env.randomization` |
+| fine in MuJoCo, drifts or turns by itself in Gazebo | the policy chatters (look at the joints at 5–10 Hz): stronger `action_rate`, `joint_acc`, a wide `kd_scale`, `action_delay` |
+| steps in place after the smoothness penalties | `joint_acc` / `action_rate` outweigh the tracking: compare their columns in `progress.csv`, lower them or train longer |
 
 ## 10. Remake the clips
 
@@ -294,11 +313,11 @@ From `src/gaitos`:
 ```bash
 PARAMS=$PWD/gaitos_rl/runs/r1_flat/export/r1_policy.yaml \
 docs/tools/record_mujoco.sh r1 docs/media/r1_mujoco_rl.gif 1.5 19.5 "--distance 2.3 --azimuth 135 --elevation -12" \
-  --at 2.5 "mode locomotion_rl" --at 3 "vel 0.6 0 0" --at 7 "vel 0 0.2 0" \
-  --at 10 "vel 0 0 0.6" --at 13 "vel 0.4 0 0.4" --at 16 "vel -0.3 0 0" --at 18.5 "stop"
+  --at 2.5 "mode locomotion_rl" --at 3 "vel 0.6 0 0" --at 7 "vel 0 0 0.6" \
+  --at 10 "vel 0.4 0 0.4" --at 13 "vel 0 0 -0.6" --at 16 "vel 0.3 0 0" --at 18.5 "stop"
 PARAMS=$PWD/gaitos_rl/runs/r1_flat/export/r1_policy.yaml GIF_OPTS="--skip 14" \
 CAM="0.6 -3.5 1.0 0 0.1 1.5708" docs/tools/record_gazebo.sh r1 empty_fine docs/media/r1_gazebo_rl.gif \
-  wait:20 mode:locomotion_rl wait:1 vel:0.3,0,0 wait:5 vel:0,0.2,0 wait:4 vel:-0.3,0,0 wait:4 stop wait:3
+  wait:20 mode:locomotion_rl wait:1 vel:0.3,0,0 wait:5 vel:0,0,0.6 wait:4 vel:0.3,0,0.4 wait:4 stop wait:3
 ```
 
 The R1 starts in `stand_up` and standing: the clips go to `locomotion_rl` directly (asking for

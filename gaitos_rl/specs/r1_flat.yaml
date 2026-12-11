@@ -78,7 +78,7 @@ env:
     friction: [0.4, 1.25]         # feet
     base_mass: [-1.0, 2.0]        # added to the base body [kg]
     kp_scale: [0.9, 1.1]
-    kd_scale: [0.9, 1.1]
+    kd_scale: [0.8, 1.5]          # wide: Gazebo needs more damping than MuJoCo
     push_interval: 5.0            # [s], 0: no pushes
     push_velocity: 0.3            # [m/s] added to the base, xy
     # Motor models of the leg joints (absolute): the MJCF has armature 0.01, damping 0.001,
@@ -87,18 +87,22 @@ env:
     armature: [0.0, 0.02]         # [kg m2]
     joint_damping: [0.001, 0.05]  # [N m s/rad]
     joint_friction: [0.05, 0.2]   # [N m]
+    action_delay: [0.0, 0.012]    # [s] latency of the new target within each control step
 
 rewards:                          # weights; the sum times control_dt, clipped at 0
   # Narrow: the R1 commands are small, and with 0.25 standing in place already earned ~0.6 of
   # the tracking reward (a first run learned to step in place and ignore the command)
   tracking_sigma: 0.1
   tracking_lin_vel: 2.0
-  tracking_ang_vel: 1.0
+  tracking_ang_vel: 1.5           # turning in place was weak (0.27 rad/s for 0.6)
   lin_vel_z: -2.0
   ang_vel_xy: -0.15
   orientation: -5.0
   torques: -0.00001
-  action_rate: -0.01
+  # Smooth actions: with action_rate -0.01 alone the policy chattered at ~10 Hz, harmless in
+  # MuJoCo but in Gazebo a ~6 Hz wobble that made it drift sideways and yaw
+  action_rate: -0.1
+  joint_acc: -2.5e-7
   feet_phase: 1.0
   feet_slip: -0.25
   feet_distance: -10.0

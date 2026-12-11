@@ -13,7 +13,9 @@ What gaitos does at run time is reproduced here:
    (PolicyController), the model joints gaitos does not know where they start with the
    hold_gains of the backend (MujocoHardware);
  - the PolicyController: observation terms with the same definitions, scales and clipping, and
-   the target q* = default + action_scale * clip(action) held for control_dt.
+   the target q* = default + action_scale * clip(action) held for control_dt. With
+   randomization.action_delay [s] (a range, per episode, rounded to physics steps) the previous
+   target is kept that long into each control step (latency of the robot).
 """
 import jax
 import jax.numpy as jp
@@ -23,7 +25,7 @@ from brax.envs.base import Env, State
 from mujoco import mjx
 
 REWARDS = ('tracking_lin_vel', 'tracking_ang_vel', 'lin_vel_z', 'ang_vel_xy', 'orientation',
-           'torques', 'action_rate', 'feet_air_time', 'stand_still', 'pose', 'alive',
+           'torques', 'action_rate', 'joint_acc', 'feet_air_time', 'stand_still', 'pose', 'alive',
            'feet_slip', 'feet_distance', 'feet_phase', 'termination')
 
 
@@ -203,6 +205,10 @@ class JoystickEnv(Env):
         self.resample_steps = max(1, int(round(c.get('resample_time', 10.0) / self.dt)))
         r = e.get('randomization', {})
         self.push_steps = int(round(r.get('push_interval', 0.0) / self.dt))
+        delay = r.get('action_delay', [0.0, 0.0])
+        self.delay_steps = (int(round(delay[0] / e['sim_dt'])), int(round(delay[1] / e['sim_dt'])))
+        if not 0 <= self.delay_steps[0] <= self.delay_steps[1] <= self.n_substeps:
+            raise ValueError(f'randomization.action_delay {delay}: within [0, 1 / rate]')
         self.push_velocity = float(r.get('push_velocity', 0.0))
         self.noise = e.get('noise', {})
 
@@ -226,7 +232,7 @@ class JoystickEnv(Env):
         return jp.where(zero, jp.zeros(3), cmd)
 
     def reset(self, rng):
-        rng, k_q, k_cmd, k_kp, k_kd, k_obs = jax.random.split(rng, 6)
+        rng, k_q, k_cmd, k_kp, k_kd, k_obs, k_delay = jax.random.split(rng, 7)
         n = self.action_size
         jn = self.spec.env.get('init_noise', {}).get('joint_pos', 0.0)
         qpos = self.init_q.at[self.qadr].add(jax.random.uniform(k_q, (n,), minval=-jn, maxval=jn))
@@ -243,6 +249,9 @@ class JoystickEnv(Env):
             'last_contact': jp.zeros(self.n_feet, dtype=bool),
             'kp': self.kp * jax.random.uniform(k_kp, minval=kps[0], maxval=kps[1]),
             'kd': self.kd * jax.random.uniform(k_kd, minval=kds[0], maxval=kds[1]),
+            'delay': jax.random.randint(k_delay, (), self.delay_steps[0], self.delay_steps[1] + 1),
+            'last_target': self.default_q,
+            'last_dq': jp.zeros(n),
         }
         obs = self.observation(data, info, k_obs)
         metrics = {f'reward/{k}': jp.zeros(()) for k in REWARDS}
@@ -289,11 +298,13 @@ class JoystickEnv(Env):
         # PolicyController clamps the target to the joint limits, PdPassthrough to the margin
         target = jp.clip(self.default_q + self.action_scale * a, self.q_lo, self.q_hi)
         kp, kd = info['kp'], info['kd']
+        prev_target, delay = info['last_target'], info['delay']
 
-        def substep(d, _):
+        def substep(d, i):
             q = d.qpos[self.qadr]
             dq = d.qvel[self.dadr]
-            tau = jp.clip(kp * (target - q) - kd * dq, -self.tau_limit, self.tau_limit)
+            q_star = jp.where(i < delay, prev_target, target)
+            tau = jp.clip(kp * (q_star - q) - kd * dq, -self.tau_limit, self.tau_limit)
             ctrl = d.ctrl.at[self.act].set(tau / self.gear)
             if self.hold_act.shape[0]:
                 th = self.hold_kp * (self.hold_q - d.qpos[self.hold_qadr]) - self.hold_kd * d.qvel[self.hold_dadr]
@@ -302,7 +313,7 @@ class JoystickEnv(Env):
             return mjx.step(self.sys, d), tau
 
         feet_before = state.pipeline_state.xpos[self.foot_body]
-        data, taus = jax.lax.scan(substep, state.pipeline_state, None, length=self.n_substeps)
+        data, taus = jax.lax.scan(substep, state.pipeline_state, jp.arange(self.n_substeps))
         tau = taus[-1]
 
         step = info['step'] + 1
@@ -313,6 +324,7 @@ class JoystickEnv(Env):
 
         v, wv, g = self.base_frame(data)
         q = data.qpos[self.qadr]
+        dq = data.qvel[self.dadr]
         cmd = info['command']
 
         # Feet: in contact when the centre of a foot geom is near the ground (flat ground)
@@ -354,6 +366,7 @@ class JoystickEnv(Env):
             'orientation': jp.sum(jp.square(g[:2])),
             'torques': jp.sum(jp.square(tau)),
             'action_rate': jp.sum(jp.square(a - info['last_act'])),
+            'joint_acc': jp.sum(jp.square((dq - info['last_dq']) / self.dt)),
             'feet_air_time': r_air,
             'stand_still': dev * ~moving,
             'pose': dev,
@@ -368,7 +381,7 @@ class JoystickEnv(Env):
 
         resample = step % self.resample_steps == 0
         info.update(
-            rng=rng, last_act=a, step=step, feet_air_time=air_time, last_contact=contact,
+            rng=rng, last_act=a, last_target=target, last_dq=dq, step=step, feet_air_time=air_time, last_contact=contact,
             command=jp.where(resample, self._sample_command(k_cmd), cmd))
         obs = self.observation(data, info, k_obs)
         # Keep the metrics the Brax wrappers add (e.g. 'reward')

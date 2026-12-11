@@ -114,3 +114,34 @@ def test_r1_joint_dynamics_randomization(env):
         assert v[:, legs].min() >= r[key][0] and v[:, legs].max() <= r[key][1]
         others = np.setdiff1d(np.arange(v.shape[1]), legs)
         np.testing.assert_allclose(v[:, others], np.asarray(getattr(env.sys, field))[others][None].repeat(8, 0))
+
+
+def test_r1_action_delay_keeps_the_previous_target(r1_spec):
+    """randomization.action_delay of a whole control step: the first step after reset still
+    applies the default pose, and the joint_acc term sees the joint velocity change"""
+    from gaitos_rl.envs import JoystickEnv
+    out = {}
+    for delay in (0.0, 0.02):
+        spec = copy.deepcopy(r1_spec)
+        spec.raw['env']['noise'] = {}
+        spec.raw['env']['init_noise'] = {}
+        r = spec.raw['env']['randomization']
+        r.update(push_interval=0.0, action_delay=[delay, delay], kp_scale=[1.0, 1.0], kd_scale=[1.0, 1.0])
+        e = JoystickEnv(spec)
+        state = e.reset(jax.random.PRNGKey(0))
+        assert int(state.info['delay']) == round(delay / spec.env['sim_dt'])
+        knee = spec.joints.index('left_knee_joint')
+        action = jp.zeros(e.action_size).at[knee].set(1.0)
+        s1 = e.step(state, action)
+        out[delay] = float(s1.pipeline_state.qpos[e.qadr[knee]] - state.pipeline_state.qpos[e.qadr[knee]])
+        assert float(s1.metrics['reward/joint_acc']) <= 0.0
+    assert out[0.0] > 0.05          # the knee follows the new target
+    assert abs(out[0.02]) < 0.02    # held at the old one for the whole step
+
+
+def test_r1_action_delay_must_fit_in_a_control_step(r1_spec):
+    from gaitos_rl.envs import JoystickEnv
+    spec = copy.deepcopy(r1_spec)
+    spec.raw['env']['randomization']['action_delay'] = [0.0, 0.05]
+    with pytest.raises(ValueError, match='action_delay'):
+        JoystickEnv(spec)
