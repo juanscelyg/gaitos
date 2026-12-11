@@ -37,6 +37,17 @@ tried in MuJoCo and Gazebo.
 2. **Copy** `go2_policy.yaml` to your package, set `model` (`package://<pkg>/<file>.onnx` or a
    path) and check each value against the training environment. A mismatch does not fail
    loudly: the policy just walks badly or falls.
+3. **Launch** with your file after the robot ones: `params:=<your>_policy.yaml` in
+   `gaitos_mujoco`, `gaitos_gazebo` or `gaitos_unitree`. It adds `controllers.policy` and
+   `modes.locomotion_rl`, or replaces them on a robot that already has a policy (the R1).
+
+**Overriding a robot's default policy (R1).** Parameter files are merged key by key: a key that
+your file leaves out keeps the value of `r1.yaml`. Write every value your policy depends on,
+also the ones that are the default for you: `observation.scales` of each term (`[1.0]` for no
+scaling; `r1.yaml` scales `base_ang_vel` by 0.25 and `joint_vel` by 0.05), `gains` of every
+joint that `r1.yaml` sets by name (knees and ankles), `default_pose` or `default_positions`,
+`clip_actions`, `clip_observations` and `max_command`. The exports of `gaitos_rl` write all of
+them.
 
 | Parameter | Must match in the training environment |
 |---|---|

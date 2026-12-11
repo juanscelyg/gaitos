@@ -260,7 +260,10 @@ ros2 launch gaitos_mujoco sim.launch.py robot:=r1            # or gaitos_gazebo
 ```
 
 To run a policy of your own, pass its export: its `policy` and `locomotion_rl` replace the
-default ones.
+default ones. The files are merged key by key, so a key that a hand-written file leaves out
+keeps the value of `r1.yaml` (for example the `observation.scales` 0.25 and 0.05): write every
+value (`[1.0]` for no scaling), as the exports of `gaitos_rl` do. A policy trained elsewhere
+(Isaac Lab, MuJoCo Playground): see [Your policy](../../gaitos_policy/README.md#your-policy).
 
 ```bash
 ros2 launch gaitos_mujoco sim.launch.py robot:=r1 \
