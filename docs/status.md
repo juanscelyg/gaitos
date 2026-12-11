@@ -30,7 +30,9 @@ Verified on this machine with ROS 2 rolling (`colcon test`: 64 tests, plus launc
   sideways or backwards. Of the last five checkpoints all pass in MuJoCo, only the last follows
   the commands in Gazebo. The previous run (`r1_flat_v3`: error 0.55 in Gazebo, sideways drift
   and yaw) chattered at ~10 Hz, which Gazebo turned into a ~6 Hz wobble. `gaitos_rl`: 22 pytest
-  tests. Legs only; not tried on the robot.
+  tests. Legs only; not tried on the robot. Shipped as `gaitos_policy/models/r1_flat.onnx` and
+  loaded by the R1 configuration: `locomotion_rl` is in every R1 launch (checked in
+  `gaitos_mujoco` and `gaitos_gazebo` without extra params: 0.4 m/s commanded, ~0.3 m/s).
 - Go2, `ros2 launch gaitos_gazebo sim.launch.py`: node inside gz-sim, services, `cmd_vel`
   walking, `/clock`, the whole MuJoCo sequence of the quick start (body pose, walking, goal
   relative to the body, convex MPC walking and stopping, stand down).

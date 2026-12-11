@@ -251,10 +251,25 @@ in this one only the last passed in Gazebo. Check every candidate in both simula
 
 ## 6. Run it
 
+The policy of this tutorial comes with gaitos: `gaitos_policy/models/r1_flat.onnx`, loaded by
+the R1 configuration (`gaitos_description/robots/r1_description/config/r1.yaml`, controller
+`policy` and mode `locomotion_rl`). Every R1 launch has the mode:
+
+```bash
+ros2 launch gaitos_mujoco sim.launch.py robot:=r1            # or gaitos_gazebo
+```
+
+To run a policy of your own, pass its export: its `policy` and `locomotion_rl` replace the
+default ones.
+
 ```bash
 ros2 launch gaitos_mujoco sim.launch.py robot:=r1 \
-  params:=$PWD/runs/r1_flat/export/r1_policy.yaml            # or gaitos_gazebo, the same params
+  params:=$PWD/runs/r1_flat/export/r1_policy.yaml
 ```
+
+To make a new export the default, copy its `policy.onnx` over `gaitos_policy/models/r1_flat.onnx`
+and its `policy` section into `r1.yaml` (the observation, gains and pose must match the spec
+it was trained with).
 
 ```bash
 # the R1 starts standing in stand_up: go to locomotion_rl directly
@@ -311,12 +326,10 @@ As for the Go2 ([problems](go2_rl.md#11-problems)), and:
 From `src/gaitos`:
 
 ```bash
-PARAMS=$PWD/gaitos_rl/runs/r1_flat/export/r1_policy.yaml \
 docs/tools/record_mujoco.sh r1 docs/media/r1_mujoco_rl.gif 1.5 19.5 "--distance 2.3 --azimuth 135 --elevation -12" \
   --at 2.5 "mode locomotion_rl" --at 3 "vel 0.6 0 0" --at 7 "vel 0 0 0.6" \
   --at 10 "vel 0.4 0 0.4" --at 13 "vel 0 0 -0.6" --at 16 "vel 0.3 0 0" --at 18.5 "stop"
-PARAMS=$PWD/gaitos_rl/runs/r1_flat/export/r1_policy.yaml GIF_OPTS="--skip 14" \
-CAM="0.6 -3.5 1.0 0 0.1 1.5708" docs/tools/record_gazebo.sh r1 empty_fine docs/media/r1_gazebo_rl.gif \
+GIF_OPTS="--skip 14" CAM="0.6 -3.5 1.0 0 0.1 1.5708" docs/tools/record_gazebo.sh r1 empty_fine docs/media/r1_gazebo_rl.gif \
   wait:20 mode:locomotion_rl wait:1 vel:0.3,0,0 wait:5 vel:0,0,0.6 wait:4 vel:0.3,0,0.4 wait:4 stop wait:3
 ```
 

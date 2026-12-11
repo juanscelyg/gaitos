@@ -22,6 +22,12 @@ The policy in [`params/go2_policy.yaml`](params/go2_policy.yaml) is a placeholde
 (`models/go2_zero.onnx`, always zero actions): the Go2 only holds the default pose with the
 bare PD, and sags under its weight (a trained policy compensates that with its actions).
 
+The R1 has a trained policy by default: [`models/r1_flat.onnx`](models/r1_flat.onnx), trained
+with `gaitos_rl` ([tutorial](../docs/tutorials/r1_rl.md)) and loaded by the R1 configuration
+(`gaitos_description/robots/r1_description/config/r1.yaml`). Every R1 launch has
+`locomotion_rl`: it walks forward and turns, not sideways or backwards, and has only been
+tried in MuJoCo and Gazebo.
+
 ## Your policy
 
 1. **Export** the actor to ONNX: one float input `[1, N]` (or `[N]`, or a dynamic batch) and one

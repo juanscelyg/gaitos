@@ -25,6 +25,7 @@
   <exec_depend>gaitos_modes</exec_depend>
   <exec_depend>gaitos_system</exec_depend>
   <exec_depend>gaitos_description</exec_depend>
+  <exec_depend>gaitos_policy</exec_depend>
   <exec_depend>robot_state_publisher</exec_depend>
   <exec_depend>rviz2</exec_depend>
   <exec_depend>launch_ros</exec_depend>

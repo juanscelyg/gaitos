@@ -102,6 +102,44 @@
           right_wrist_roll_joint: {kp: 50.0, kd: 2.0}
           head_pitch_joint: {kp: 50.0, kd: 2.0}
           head_yaw_joint: {kp: 10.0, kd: 0.1}
+      # Learned policy (gaitos_rl, specs/r1_flat.yaml, 203M steps): mode locomotion_rl.
+      # Walks forward up to ~0.5 m/s and turns, in MuJoCo and Gazebo; it does not walk sideways
+      # or backwards. Not tried on the real robot. Retrain and export with gaitos_rl, then pass
+      # the exported r1_policy.yaml as params to use another policy.
+      policy:
+        plugin: gaitos_policy/PolicyController
+        model: package://gaitos_policy/models/r1_flat.onnx
+        rate: 50.0
+        joints: [left_hip_pitch_joint, left_hip_roll_joint, left_hip_yaw_joint, left_knee_joint,
+          left_ankle_pitch_joint, left_ankle_roll_joint, right_hip_pitch_joint, right_hip_roll_joint,
+          right_hip_yaw_joint, right_knee_joint, right_ankle_pitch_joint, right_ankle_roll_joint]
+        default_pose: stand
+        action_scale: [0.5]
+        clip_actions: 1.0
+        clip_observations: 100.0
+        max_command: [0.8, 0.3, 0.8]
+        phase_period: 0.8
+        observation:
+          terms: [base_ang_vel, projected_gravity, velocity_command, joint_pos, joint_vel,
+            last_action, gait_phase]
+          scales:
+            base_ang_vel: [0.25]
+            joint_vel: [0.05]
+        blend_time: 0.5
+        gains:
+          legs: {kp: 100.0, kd: 2.0}
+          left_knee_joint: {kp: 150.0, kd: 4.0}
+          right_knee_joint: {kp: 150.0, kd: 4.0}
+          left_ankle_pitch_joint: {kp: 40.0, kd: 2.0}
+          right_ankle_pitch_joint: {kp: 40.0, kd: 2.0}
+          left_ankle_roll_joint: {kp: 40.0, kd: 2.0}
+          right_ankle_roll_joint: {kp: 40.0, kd: 2.0}
+          waist: {kp: 300.0, kd: 5.0}
+          arms: {kp: 100.0, kd: 2.0}
+          left_wrist_roll_joint: {kp: 50.0, kd: 2.0}
+          right_wrist_roll_joint: {kp: 50.0, kd: 2.0}
+          head_pitch_joint: {kp: 50.0, kd: 2.0}
+          head_yaw_joint: {kp: 10.0, kd: 0.1}
     modes:
       zero_torque: {plugin: gaitos_modes/ZeroTorqueMode}
       damp:
@@ -137,7 +175,8 @@
         plugin: gaitos_modes/BalanceStandMode
         controller: stance
         on_twist: locomotion_lipm
-        allowed_from: [stand_up, squat, locomotion, locomotion_lipm, balance_stand]
+        allowed_from: [stand_up, squat, locomotion, locomotion_lipm, balance_stand,
+          locomotion_rl]
       locomotion:
         plugin: gaitos_modes/LocomotionMode
         controller: gait
@@ -147,3 +186,7 @@
         plugin: gaitos_modes/LocomotionMode
         controller: lipm
         allowed_from: [balance_stand, stand_up, locomotion, locomotion_lipm]
+      locomotion_rl:
+        plugin: gaitos_modes/LocomotionMode
+        controller: policy
+        allowed_from: [balance_stand, stand_up, locomotion, locomotion_lipm, locomotion_rl]
