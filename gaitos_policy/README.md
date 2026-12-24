@@ -28,6 +28,15 @@ with `gaitos_rl` ([tutorial](../docs/tutorials/r1_rl.md)) and loaded by the R1 c
 `locomotion_rl`: it walks forward and turns, not sideways or backwards, and has only been
 tried in MuJoCo and Gazebo.
 
+A whole-body R1 policy (legs, waist and arms, Dex3-1 hands) comes too, not loaded by default:
+[`models/r1_fullbody.onnx`](models/r1_fullbody.onnx) with
+[`params/r1_fullbody_policy.yaml`](params/r1_fullbody_policy.yaml), which replaces the leg
+policy (`model:=dex3 params:=$(ros2 pkg prefix gaitos_policy)/share/gaitos_policy/params/r1_fullbody_policy.yaml`).
+It walks forward and backward and turns in place, the arms swinging against the legs, and keeps
+walking while another program moves the arms (the file lets `joint_targets` move them); an arm
+held still in front while walking fast can still make it fall in Gazebo. See
+[whole body](../docs/tutorials/r1_rl.md#7-whole-body).
+
 ## Your policy
 
 1. **Export** the actor to ONNX: one float input `[1, N]` (or `[N]`, or a dynamic batch) and one
@@ -81,6 +90,7 @@ from the measured pose over `blend_time` when it starts. The observation terms:
 | `joint_vel` | n | joint velocities |
 | `last_action` | n | previous action, clipped |
 | `gait_phase` | 2 | sin, cos of 2π t / `phase_period` since the mode started |
+| `external_joints` | joints | 0..1 per joint: how much an external target (`joint_targets`) or joint command (e.g. `arm_sdk`) drives it instead of the policy (`RobotState::external_weight`, from the previous cycle) |
 
 `base_lin_vel` comes from the gaitos estimator, not from the simulator: policies trained with
 the exact velocity often need it noisy in training, or left out, to work on the robot.

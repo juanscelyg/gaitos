@@ -14,7 +14,9 @@ collisions:
   pelvis_link:
     - {box: [0.12, 0.2, 0.12], xyz: [0.0, 0.0, -0.05]}
 armature: 0.01
-joint_dynamics: {damping: 0.01, friction: 0.1}
+# As mjcf/r1.xml (joint damping 0.001, frictionloss 0.1; condim 3: only sliding friction, 1.0 feet
+# and floor, the floor of the Gazebo worlds also 1.0).
+joint_dynamics: {damping: 0.001, friction: 0.1}
 friction:
   left_ankle_roll_link: 1.0
   right_ankle_roll_link: 1.0

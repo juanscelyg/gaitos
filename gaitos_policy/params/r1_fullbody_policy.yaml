@@ -1,0 +1,63 @@
+# The whole-body R1 policy (legs, waist and arms, Dex3-1 hands): it replaces the leg policy of
+# r1.yaml (same controller `policy`, same mode `locomotion_rl`). Trained with gaitos_rl on the
+# dex3 model (docs/tutorials/r1_rl.md, "Whole body"), so launch it with model:=dex3:
+#
+#   ros2 launch gaitos_mujoco sim.launch.py robot:=r1 model:=dex3 \
+#     params:=$(ros2 pkg prefix gaitos_policy)/share/gaitos_policy/params/r1_fullbody_policy.yaml
+#   (gaitos_gazebo the same)
+#   ros2 service call /r1/mode/locomotion_rl std_srvs/srv/Trigger
+#   ros2 topic pub -r 10 /r1/cmd_vel geometry_msgs/msg/Twist "{linear: {x: 0.4}}"
+#
+# Walks forward and backward, turns in place and while walking; it does not step sideways (vy is
+# ignored). Arms swing against the legs. It was trained with the arms driven from outside
+# (gaitos_rl/specs/r1_fullbody_arms_mix.yaml): external_joints below lets joint_targets move them
+# while it walks (a joint stays where it was sent until the mode changes), and arm_sdk hands
+# them back after command_timeout. An arm held still in front while walking fast can still make
+# it speed up and fall in Gazebo: walk slowly then.
+# Every value below is the one it was trained with (gaitos_rl/specs/r1_fullbody.yaml); the
+# parameter files merge key by key, so do not drop any.
+# gaitos_rl model: dex3
+/**:
+  ros__parameters:
+    controllers:
+      policy:
+        plugin: gaitos_policy/PolicyController
+        model: package://gaitos_policy/models/r1_fullbody.onnx
+        rate: 50.0
+        joints: [left_hip_pitch_joint, left_hip_roll_joint, left_hip_yaw_joint, left_knee_joint,
+          left_ankle_pitch_joint, left_ankle_roll_joint, right_hip_pitch_joint, right_hip_roll_joint,
+          right_hip_yaw_joint, right_knee_joint, right_ankle_pitch_joint, right_ankle_roll_joint,
+          waist_roll_joint, waist_yaw_joint, left_shoulder_pitch_joint, left_shoulder_roll_joint,
+          left_shoulder_yaw_joint, left_elbow_joint, left_wrist_roll_joint, right_shoulder_pitch_joint,
+          right_shoulder_roll_joint, right_shoulder_yaw_joint, right_elbow_joint,
+          right_wrist_roll_joint]
+        default_pose: stand
+        action_scale: [0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5,
+          0.25, 0.25, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5]
+        clip_actions: 1.0
+        clip_observations: 100.0
+        max_command: [0.8, 0.3, 0.8]
+        phase_period: 0.8
+        observation:
+          terms: [base_ang_vel, projected_gravity, velocity_command, joint_pos, joint_vel,
+            last_action, gait_phase, external_joints]
+          scales:
+            base_ang_vel: [0.25]
+            joint_vel: [0.05]
+        blend_time: 0.5
+        gains:
+          legs: {kp: 100.0, kd: 2.0}
+          left_knee_joint: {kp: 150.0, kd: 4.0}
+          right_knee_joint: {kp: 150.0, kd: 4.0}
+          left_ankle_pitch_joint: {kp: 40.0, kd: 2.0}
+          right_ankle_pitch_joint: {kp: 40.0, kd: 2.0}
+          left_ankle_roll_joint: {kp: 40.0, kd: 2.0}
+          right_ankle_roll_joint: {kp: 40.0, kd: 2.0}
+          waist: {kp: 300.0, kd: 5.0}
+          arms: {kp: 100.0, kd: 2.0}
+          left_wrist_roll_joint: {kp: 50.0, kd: 2.0}
+          right_wrist_roll_joint: {kp: 50.0, kd: 2.0}
+          head_pitch_joint: {kp: 50.0, kd: 2.0}
+          head_yaw_joint: {kp: 10.0, kd: 0.1}
+    external_joints:
+      groups: [arms]   # joint_targets on the arms (the R1 config has none)

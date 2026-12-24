@@ -21,6 +21,11 @@ specs/r1_flat.yaml                                                  export/<robo
 |---|---|---|---|
 | [`go2_flat.yaml`](specs/go2_flat.yaml) | Go2, quadruped | 12 joints, 45 observations, MLP 4×128 | 100M steps, 1 h 41 min |
 | [`r1_flat.yaml`](specs/r1_flat.yaml) | R1, humanoid | the 12 leg joints (waist and arms held), 47 observations with a gait clock, MLP 512-256-128 | 200M steps, 5 h 40 min |
+| [`r1_fullbody.yaml`](specs/r1_fullbody.yaml) | R1 with Dex3-1 hands (`model: dex3`) | 24 joints: legs, waist and arms (head held), 107 observations with a gait clock and the joints driven from outside; a walking reference for hips, knees and shoulders, gait symmetry, energy; hand masses randomized | 300M steps, ~7.7 h |
+| [`r1_fullbody_turn.yaml`](specs/r1_fullbody_turn.yaml) | the same (`extends: r1_fullbody.yaml`) | continues a walking policy (`--restore`) with more turn-in-place commands and turn tracking (the phase 2 runs start from its checkpoint at 91M) | 100M steps, 2 h 45 min |
+| [`r1_fullbody_arms.yaml`](specs/r1_fullbody_arms.yaml) | the same, second phase | the arms driven from outside now and then (`env.external_joints`), continuing the whole-body policy (`--restore`) | 150M steps, 4 h 6 min |
+| [`r1_fullbody_arms_hold.yaml`](specs/r1_fullbody_arms_hold.yaml) | the same, phase 2b | external arms longer and held still (2–15 s, targets 0.5–8 s, 50 %), continuing phase 2 (phase 2c starts from its checkpoint at 28M) | 75M steps, 2 h 10 min |
+| [`r1_fullbody_arms_mix.yaml`](specs/r1_fullbody_arms_mix.yaml) | the same, phase 2c | as 2b with external arms 35 % of the time, so it keeps the commands with the arms free: the whole-body policy of `gaitos_policy` is its final checkpoint (76M) | 75M steps, 2 h 8 min |
 
 ## Setup (once)
 
@@ -85,10 +90,12 @@ One YAML per task ([`specs/go2_flat.yaml`](specs/go2_flat.yaml)):
 
 | Section | What |
 |---|---|
+| `extends` | optional: another spec this one starts from, merged key by key (lists replaced) |
 | `robot` | gaitos robot: `gaitos_description/robots/<robot>_description/config/<robot>.yaml` (joints, SRDF poses and groups) and `gaitos_mujoco/params/<robot>_mujoco.yaml` (MJCF, base body, feet) |
+| `model` | optional model variant of `gaitos_mujoco` (`model:=<model>`), e.g. `dex3`: `params/<robot>_<model>_mujoco.yaml` on top, as the launch does (another MJCF, URDF and SRDF). Joints of the MJCF without an actuator (the Dex3-1 fingers) are welded in training. The export notes the model and `sim2sim` launches it |
 | `policy` | **the PolicyController parameters**, same names and meaning (`rate`, `joints`, `default_pose`/`default_positions`, `action_scale`, `clip_actions`, `observation.terms`/`scales`, `max_command`, `gains`). The environment is built from them and export copies them unchanged, so training and gaitos cannot disagree |
 | `network` | hidden layers of the policy and value MLPs, activation (`swish`, `elu`, `relu`, `tanh`) |
-| `env` | physics step, episode length, termination (base height, tilt), command ranges, observation noise, domain randomization (friction, base mass, PD gains, pushes, the armature, damping and friction of the policy joints, and action latency) |
+| `env` | physics step, episode length, termination (base height, tilt), command ranges (and how often a command is zero, a pure turn or a pure side step: `zero_probability`, `turn_probability`/`min_turn`, `lateral_probability`/`min_lateral`; drawn independently, pure ones are rare), observation noise, domain randomization (friction, base mass, the mass of named bodies (`body_mass`, e.g. the hands), PD gains, pushes, the armature, damping and friction of the policy joints, and action latency); `external_joints`: groups of policy joints (an arm) driven from outside at random (on with `probability` every `interval`, random targets within the limits at a random `speed`, handed back over `release_time`), as gaitos `joint_targets` / `arm_sdk` do over the controller; the observation term `external_joints` shows it (0..1 per joint) |
 | `rewards` | weights of the reward terms (below) |
 | `ppo` | Brax PPO arguments |
 
@@ -140,11 +147,22 @@ period is clipped at 0, then `termination` is added on a fall.
 | `feet_phase` | exp(−Σ (foot height − reference)² / 0.01): the reference lifts each foot to `env.gait.swing_height` in its part of the `gait_phase` cycle (`offsets`, `duty`); without a command both feet down | | ✓ |
 | `feet_slip` | horizontal speed² of the feet in contact | | ✓ |
 | `feet_distance` | how much closer than `env.min_feet_distance` the feet are, sideways (two feet) | | ✓ |
+| `arm_swing` | mean of exp(−(q̇arm + `gain`·q̇leg)² / `sigma`) over `env.arm_swing.pairs` (joint velocities): each shoulder pitch swings against the hip pitch of its side. Off in `r1_fullbody.yaml`: still arms and legs satisfy it too; on positions the first run met it with the hips bent and the arms held back | | (full body) |
+| `gait_reference` | exp(−mean squared error / `sigma`) of hip, knee and shoulder pitch to a walking reference about the default pose, on the gait phase of each foot (`env.gait_reference`): the hip swings ±`hip_gain`·vx (at most `hip_max`), the knee bends `knee_swing` in swing, each shoulder swings against its hip (at least `shoulder_min`). Joints driven from outside left out; with `walking_only`, 0 while turning in place or stepping sideways (it would pin the hips) | | full body |
+| `gait_symmetry` | Σ (q − mirror of q half a `phase_period` ago)² while walking straight (left ↔ right, roll and yaw flipped) | | full body |
+| `energy` | Σ \|τ q̇\| of the policy joints | | full body |
+| `base_height` | how much lower than `env.base_height_target` the base is, squared | | full body |
 | `termination` | the base below `min_base_height` or tilted over `max_tilt` | ✓ | ✓ |
 
 A biped needs the gait clock: with `gait_phase` in the observation and `feet_phase` in the
 rewards it learns to alternate the feet from the start; without them PPO tends to find
 shuffling or hopping first.
+
+**Two phases (`--restore`).** `python -m gaitos_rl.train <spec> --out <run> --restore
+<run of the first phase>/params.pkl` continues a run with another spec of the same observation
+and action sizes (e.g. `r1_fullbody_arms.yaml` after `r1_fullbody.yaml`). Inputs that never
+changed in the first phase (external_joints, always 0) get mean 0 and std 1 in the observation
+normalizer when continuing and when exporting, instead of a division by ~0.
 
 **The training model.** MJX does not collide meshes, boxes against cylinders, etc. The
 training model is the gaitos MJCF without meshes and with only foot–floor contacts; a fall is
@@ -165,7 +183,10 @@ the GPU): spec and SRDF group reading, the observation layout and conventions (M
 z` quaternions, gravity and angular velocity in the body frame, policy joint order vs MJCF
 order), that the exported ONNX equals the Brax policy, and for the R1 the feet given as
 bodies, the joints held outside the policy, the training model with only foot contacts and
-the action latency (22 tests, ~90 s).
+the action latency, and for the whole-body R1 the dex3 model with welded fingers, the mirror
+map, the hand masses, the arm swing, the walking reference (and `walking_only`), the pure
+turn and side-step commands, the external arms of the second phase and the normalizer
+of inputs that never changed (33 tests, ~3 min).
 
 ## Limits
 
@@ -173,7 +194,12 @@ the action latency (22 tests, ~90 s).
   no height scan (gaitos has no such observation term).
 - Go2 and R1 have specs; NAO needs its own (and the MJX contact limits apply to its feet
   geometry).
-- R1: legs only (the arms do not swing); the Dex3-1 model (`model:=dex3`) has other masses and
-  a different `stand` and needs its own training. The R1 policy walks forward and turns
-  (MuJoCo and Gazebo alike) but does not walk sideways or backwards.
+- R1, legs only (`r1_flat`, the default policy): the Dex3-1 model (`model:=dex3`) has other
+  masses and a different `stand`: it keeps walking with it but turns and steps sideways worse.
+  It walks forward and turns (MuJoCo and Gazebo alike) but does not walk sideways or backwards.
+- R1, whole body (`r1_fullbody`, Dex3-1 hands): walks forward and backward and turns in place
+  and while walking, the arms swing against the legs, in MuJoCo and Gazebo; no side steps,
+  turns less while walking than asked. With an arm moved from outside it
+  keeps walking; an arm held still in front makes it turn to that side and speed up (falls in
+  Gazebo at 0.6 m/s 3 of 3). Measurements in [r1_rl.md](../docs/tutorials/r1_rl.md#7-whole-body).
 - Speed on an RTX 4070 (8 GB): see [status](../docs/status.md).

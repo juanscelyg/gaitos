@@ -38,3 +38,12 @@ def go2_spec():
 def r1_spec():
     from gaitos_rl.spec import load_spec
     return load_spec(R1_FLAT)
+
+
+R1_FULLBODY = os.path.join(HERE, '..', 'specs', 'r1_fullbody.yaml')
+
+
+@pytest.fixture(scope='session')
+def r1_fullbody_spec():
+    from gaitos_rl.spec import load_spec
+    return load_spec(R1_FULLBODY)

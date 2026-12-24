@@ -38,7 +38,7 @@ The controllers are `gaitos::ControllerBase` plugins and the estimators `gaitos:
   and exported to ONNX, run with ONNX Runtime. At `rate` (the decimation of the
   training environment) it builds the observation from configurable terms (`base_lin_vel`,
   `base_ang_vel`, `projected_gravity`, `velocity_command`, `joint_pos`, `joint_vel`,
-  `last_action`, `gait_phase`, with scales and clipping), maps the policy joint order to the
+  `last_action`, `gait_phase`, `external_joints`, with scales and clipping), maps the policy joint order to the
   robot one and holds `q = default + action_scale · action` for the joint PD (`gains`); the
   joints that are not the policy's are held in `default_pose` (the R1 policy moves the legs and
   holds waist and arms). A mode that uses it, e.g. `locomotion_rl` (`LocomotionMode`), gives it

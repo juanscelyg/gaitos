@@ -53,7 +53,7 @@ def main():
     parser.add_argument('--robot', help='default: <robot> of the <robot>_policy.yaml name')
     parser.add_argument('--sim', choices=('mujoco', 'gazebo'), default='mujoco',
                         help='gaitos_mujoco or gaitos_gazebo (headless)')
-    parser.add_argument('--model', default='', help='model variant of gaitos_mujoco')
+    parser.add_argument('--model', default='', help='model variant of the simulator (e.g. dex3)')
     parser.add_argument('--commands', help='vx,vy,wz;vx,vy,wz;... (default: per robot)')
     parser.add_argument('--hold', type=float, default=6.0, help='seconds per command (sim time)')
     parser.add_argument('--mode', default='locomotion_rl')
@@ -67,6 +67,11 @@ def main():
         if not name.endswith('_policy.yaml'):
             parser.error('--robot: the params file is not <robot>_policy.yaml')
         args.robot = name[:-len('_policy.yaml')]
+    if not args.model:     # the model the policy was trained on (export of a spec with `model`)
+        with open(args.params) as f:
+            for line in f:
+                if line.startswith('# gaitos_rl model:'):
+                    args.model = line.split(':', 1)[1].strip()
     commands_default, height_default = DEFAULTS.get(args.robot, DEFAULTS['go2'])
     args.commands = args.commands or commands_default
     args.min_height = height_default if args.min_height is None else args.min_height

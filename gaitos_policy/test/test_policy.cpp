@@ -190,6 +190,26 @@ TEST(PolicyController, ActionsAreClippedAndScaled)
   EXPECT_GT(moved, 0.01);
 }
 
+TEST(PolicyController, ExternalJointsObservesTheJointsDrivenFromOutside)
+{
+  // joint_vel replaced by external_joints (12 values too: the 48 of go2_zero.onnx)
+  Fixture fx(with_model("go2_zero.onnx",
+      "    observation:\n      terms: [base_lin_vel, base_ang_vel, projected_gravity, "
+      "velocity_command, joint_pos, external_joints, last_action]\n"));
+  ASSERT_TRUE(fx.ok);
+  fx.state.external_weight[fx.index("FR_thigh_joint")] = 1.0;
+  fx.state.external_weight[fx.index("RL_calf_joint")] = 0.5;
+  fx.controller.activate(fx.state);
+  fx.cycles(1);
+  const auto & o = fx.controller.last_observation();
+  ASSERT_EQ(o.size(), 48u);
+  // policy order (FL, FR, RL, RR by type): FR_thigh is the 6th joint, RL_calf the 11th
+  for (int j = 0; j < 12; ++j) {
+    const float expected = j == 5 ? 1.0f : j == 10 ? 0.5f : 0.0f;
+    EXPECT_FLOAT_EQ(o[24 + j], expected) << "joint " << j;
+  }
+}
+
 TEST(PolicyController, RefusesAModelThatDoesNotMatchTheObservation)
 {
   // Without last_action the observation has 36 values; the model takes 48

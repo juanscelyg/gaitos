@@ -38,6 +38,8 @@ struct ExternalOdometry
  *  - base: state estimator
  *  - mode, reference: mode manager / active mode
  *  - command: active controller
+ *  - external_weight: system (external joint targets and commands, applied after the
+ *    controller: the controller of the next cycle sees them)
  *  - motor_command: actuator plugins (what goes to the hardware)
  */
 struct RobotState
@@ -72,6 +74,9 @@ struct RobotState
   std::string controller;
   ControlReference reference;
   JointCommand command;          ///< Controller output
+  /// Per joint, 0..1: how much an external target (joint_targets) or command (joint commands,
+  /// e.g. arm_sdk) replaces the controller output; 0 for the joints the controller drives
+  std::vector<double> external_weight;
   JointCommand motor_command;    ///< Sent to the hardware
 };
 

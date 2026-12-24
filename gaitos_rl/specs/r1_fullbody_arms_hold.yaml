@@ -1,0 +1,16 @@
+# Whole-body R1, phase 2b: the arms driven from outside longer and stiller (an arm held in front
+# while walking), continuing phase 2:
+#   python -m gaitos_rl.train specs/r1_fullbody_arms_hold.yaml --out runs/r1_fullbody_arms2 \
+#     --restore runs/r1_fullbody_arms/checkpoints/<one>.pkl
+# Its checkpoint at 28M (from phase 2 at 142M) is where phase 2c, r1_fullbody_arms_mix.yaml, starts. Later
+# checkpoints held the arm better but forgot to walk backwards with both arms free (an arm is
+# driven 75 % of the time here): keep checking without external arms too.
+extends: r1_fullbody_arms.yaml
+env:
+  external_joints:
+    probability: 0.5
+    interval: [2.0, 15.0]         # [s]
+    target_interval: [0.5, 8.0]   # [s] long holds
+ppo:
+  num_timesteps: 75000000
+  num_evals: 9

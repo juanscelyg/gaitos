@@ -1,0 +1,20 @@
+# Fine tuning of r1_fullbody.yaml for turning in place: twice the weight of the turn tracking and
+# twice as many pure turn commands. The whole-body R1 policy of gaitos_policy
+# (models/r1_fullbody.onnx) is its checkpoint at 91M steps, continuing from a walking policy:
+#   python -m gaitos_rl.train specs/r1_fullbody_turn.yaml --out runs/r1_fullbody_turn \
+#     --restore runs/r1_fullbody/params.pkl
+# Without it the whole-body policies turned in place at 0-0.2 of 0.6 rad/s: they walk, and rarely
+# found the different step of a turn in place. Later checkpoints fit the training physics more
+# and do worse in Gazebo: pick one with sim2sim (docs/tutorials/r1_rl.md).
+extends: r1_fullbody.yaml
+
+env:
+  command:
+    turn_probability: 0.3         # r1_fullbody 0.15
+
+rewards:
+  tracking_ang_vel: 4.0           # r1_fullbody 2.0
+
+ppo:
+  num_timesteps: 100000000
+  num_evals: 11                   # a checkpoint every ~10M steps

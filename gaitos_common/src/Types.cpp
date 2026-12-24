@@ -87,6 +87,7 @@ void RobotState::resize(std::size_t n_joints, std::size_t n_feet)
 {
   joints.resize(n_joints);
   command.resize(n_joints);
+  external_weight.assign(n_joints, 0.0);
   motor_command.resize(n_joints);
   reference.joints.resize(n_joints);
   contacts.resize(n_feet);

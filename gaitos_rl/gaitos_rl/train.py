@@ -12,7 +12,6 @@ import argparse
 import csv
 import functools
 import os
-import shutil
 import time
 
 import yaml
@@ -33,6 +32,22 @@ def network_factory(spec):
         activation=act[name])
 
 
+def neutral_constant_inputs(params, eps=1e-3):
+    """params with the observation normalizer set to mean 0, std 1 for the inputs that never
+    changed (std < eps): e.g. external_joints, always 0 in a first phase. Left as they are, a
+    later 1 would be divided by ~0"""
+    import jax.numpy as jnp
+    from brax.training.acme.running_statistics import NormalizationMode
+    norm = params[0]
+    const = norm.std < eps
+    # Welford keeps the summed variance (std = sqrt(sum / count)), EMA the variance itself
+    count = float(int(norm.count)) if hasattr(norm.count, 'to_numpy') else float(norm.count)
+    unit = 1.0 if norm.mode == NormalizationMode.EMA else count
+    norm = norm.replace(mean=jnp.where(const, 0.0, norm.mean), std=jnp.where(const, 1.0, norm.std),
+                        summed_variance=jnp.where(const, unit, norm.summed_variance))
+    return (norm,) + tuple(params[1:])
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('spec')
@@ -40,6 +55,8 @@ def main():
     parser.add_argument('--timesteps', type=int, help='override ppo.num_timesteps')
     parser.add_argument('--envs', type=int, help='override ppo.num_envs')
     parser.add_argument('--evals', type=int, help='override ppo.num_evals')
+    parser.add_argument('--restore', help='params.pkl or checkpoints/*.pkl of a run to continue '
+                        'from (same observation and action sizes), e.g. a second training phase')
     args = parser.parse_args()
 
     from brax.io import model as brax_model
@@ -50,7 +67,9 @@ def main():
 
     spec = load_spec(args.spec)
     os.makedirs(os.path.join(args.out, 'checkpoints'), exist_ok=True)
-    shutil.copy(spec.path, os.path.join(args.out, 'spec.yaml'))
+    with open(os.path.join(args.out, 'spec.yaml'), 'w') as f:   # resolved (extends merged)
+        f.write(f'# gaitos_rl spec {spec.path}\n')
+        yaml.safe_dump(spec.raw, f, sort_keys=False, default_flow_style=None)
     p = dict(spec.ppo)
     if args.timesteps:
         p['num_timesteps'] = args.timesteps
@@ -86,6 +105,11 @@ def main():
         del make_policy
         brax_model.save_params(os.path.join(args.out, 'checkpoints', f'{step:012d}.pkl'), params)
 
+    restore = None
+    if args.restore:
+        restore = neutral_constant_inputs(brax_model.load_params(args.restore))
+        print(f'Continuing from {args.restore}', flush=True)
+
     keys = ('num_timesteps', 'num_envs', 'num_evals', 'num_eval_envs', 'learning_rate',
             'entropy_cost', 'discounting', 'unroll_length', 'batch_size', 'num_minibatches',
             'num_updates_per_batch', 'reward_scaling', 'clipping_epsilon', 'max_grad_norm',
@@ -94,7 +118,7 @@ def main():
         environment=env, eval_env=eval_env,
         episode_length=int(spec.env['episode_length']), action_repeat=1,
         randomization_fn=randomization_fn(env), network_factory=network_factory(spec),
-        progress_fn=progress_fn, policy_params_fn=save_checkpoint,
+        progress_fn=progress_fn, policy_params_fn=save_checkpoint, restore_params=restore,
         **{k: p[k] for k in keys if k in p})
     brax_model.save_params(os.path.join(args.out, 'params.pkl'), params)
     print(f'Hecho en {time.time() - start:.0f} s: {args.out}/params.pkl\n'

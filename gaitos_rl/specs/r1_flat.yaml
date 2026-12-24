@@ -82,7 +82,8 @@ env:
     push_interval: 5.0            # [s], 0: no pushes
     push_velocity: 0.3            # [m/s] added to the base, xy
     # Motor models of the leg joints (absolute): the MJCF has armature 0.01, damping 0.001,
-    # friction 0.1; the Gazebo URDF no armature and damping 0.01. Without this, a policy tuned
+    # friction 0.1; the Gazebo URDF the motor inertia in the links (no armature; damping 0.01 when
+    # r1_flat was trained, now 0.001 as the MJCF). Without this, a policy tuned
     # to the MJCF falls in Gazebo
     armature: [0.0, 0.02]         # [kg m2]
     joint_damping: [0.001, 0.05]  # [N m s/rad]

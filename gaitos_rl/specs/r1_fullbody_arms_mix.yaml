@@ -1,0 +1,10 @@
+# Whole-body R1, phase 2c: like phase 2b (long, still external arms) but with both arms free more
+# often, so it does not forget the commands without external arms (walking backwards above all):
+#   python -m gaitos_rl.train specs/r1_fullbody_arms_mix.yaml --out runs/r1_fullbody_arms3 \
+#     --restore runs/r1_fullbody_arms2/checkpoints/<one>.pkl
+# The whole-body policy of gaitos_policy is its final checkpoint (76M), from phase 2b at 28M.
+# An arm held still in front while walking fast still makes it fall in Gazebo.
+extends: r1_fullbody_arms_hold.yaml
+env:
+  external_joints:
+    probability: 0.35

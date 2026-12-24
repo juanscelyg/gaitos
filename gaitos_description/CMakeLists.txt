@@ -55,6 +55,8 @@ if(GAITOS_FETCH_ASSETS)
     PATTERN "LICENSE.md" EXCLUDE)
   install(DIRECTORY ${UROS}/g1_description/meshes/ DESTINATION ${ROBOTS}/r1_description/mjcf/meshes
     FILES_MATCHING PATTERN "*_hand_*_link.STL")
+  install(DIRECTORY ${UROS}/g1_description/meshes/ DESTINATION ${ROBOTS}/r1_description/meshes
+    FILES_MATCHING PATTERN "*_hand_*_link.STL")   # for the visuals of urdf/r1_dex3.urdf
 
   install(FILES ${unitree_ros_SOURCE_DIR}/LICENSE DESTINATION share/${PROJECT_NAME}/licenses
     RENAME unitree_ros.LICENSE)

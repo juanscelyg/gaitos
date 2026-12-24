@@ -8,15 +8,16 @@ from dataclasses import dataclass
 import numpy as np
 import yaml
 
-from gaitos_rl.robot import RobotDescription, load_robot, srdf_group, resolve
+from gaitos_rl.robot import RobotDescription, load_robot, merged, srdf_group, resolve
 
 # Sizes of the observation terms; the definitions are those of gaitos_policy/PolicyController
 TERMS = ('base_lin_vel', 'base_ang_vel', 'projected_gravity', 'velocity_command',
-         'joint_pos', 'joint_vel', 'last_action', 'gait_phase')
+         'joint_pos', 'joint_vel', 'last_action', 'gait_phase', 'external_joints')
 
 
 def term_size(term, n):
-    return {'joint_pos': n, 'joint_vel': n, 'last_action': n, 'gait_phase': 2}.get(term, 3)
+    return {'joint_pos': n, 'joint_vel': n, 'last_action': n, 'gait_phase': 2,
+            'external_joints': n}.get(term, 3)
 
 
 def per_element(v, n, what):
@@ -110,10 +111,20 @@ def resolve_gains(gains, robot, joints, default=None):
     return kp, kd
 
 
-def load_spec(path):
+def read_raw(path):
+    """The YAML of a spec; `extends: <file>` (relative to it) starts from another spec, merged key
+    by key (lists replaced)"""
     with open(path) as f:
         raw = yaml.safe_load(f)
-    robot = load_robot(raw['robot'])
+    base = raw.pop('extends', None)
+    if base:
+        raw = merged(read_raw(os.path.join(os.path.dirname(os.path.abspath(path)), base)), raw)
+    return raw
+
+
+def load_spec(path):
+    raw = read_raw(path)
+    robot = load_robot(raw['robot'], raw.get('model', ''))
     p = raw['policy']
     joints = p.get('joints') or robot.joints
     unknown = [j for j in joints if j not in robot.joints]
