@@ -4,8 +4,8 @@
 
 The Unitree R1 in Gazebo (gz-sim), in the 0.5 ms world. The simulated model is
 `urdf/r1_gazebo.urdf` (`make_gazebo_urdf.py`): the contact geometry of `unitree_mujoco` (feet boxes
-and spheres instead of meshes) and the motor inertia. The R1 with Dex3-1 hands and stock colours (`model:=dex3`) is only
-in MuJoCo for now ([R1 in MuJoCo](r1_mujoco.md#6-the-r1-with-dex3-1-hands)).
+and spheres instead of meshes) and the motor inertia. With `model:=dex3`, the R1 with its Dex3-1
+hands (see [R1 in MuJoCo](r1_mujoco.md#6-the-r1-with-dex3-1-hands)).
 
 | Walking forward (`locomotion_lipm`) |
 |:---:|
@@ -29,6 +29,17 @@ ros2 launch gaitos_gazebo sim.launch.py robot:=r1 [headless:=true] [rviz:=true]
 The world is `empty_fine` (0.5 ms physics step) by default for the R1; the arguments are those
 of [Go2 in Gazebo](go2_gazebo.md#2-launch). The R1 is spawned standing at z = 0.72 m, in
 `stand_up`.
+
+```bash
+ros2 launch gaitos_gazebo sim.launch.py robot:=r1 model:=dex3    # with the Dex3-1 hands
+```
+
+`model:=dex3` spawns `urdf/r1_dex3_gazebo.urdf` (`make_gazebo_urdf.py` from `urdf/r1_dex3.urdf`
+and `config/gazebo.yaml`): the hands are rigid bodies with their mass (0.7 kg each) and the
+Dex3-1 meshes with the fingers straight, without collisions. gaitos gets `urdf/r1_dex3.urdf` and
+`srdf/r1_dex3.srdf` (`params/r1_dex3_gazebo.yaml`), as in MuJoCo. The fingers do not move and
+`dex3:=true` of `gaitos_unitree_sim` is not wired to Gazebo. Checked: stands in `stand_up` and
+`balance_stand`, walks 0.77 m in 10 s at 0.15 m/s with `locomotion_lipm`.
 
 ## 3. Modes, posture and walking
 

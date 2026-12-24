@@ -287,19 +287,138 @@ ros2 service call /r1/mode/balance_stand std_srvs/srv/Trigger    # back to the c
   blends the joint targets over 0.5 s. From `balance_stand` a `cmd_vel` starts
   `locomotion_lipm` (`on_twist`); call `locomotion_rl` first to walk with the policy.
 - **Limits**: commands are clamped to `max_command` (0.8, 0.3, 0.8).
-- **The arms do not swing**: the policy only moves the legs.
-- **With the Dex3-1 hands** (`model:=dex3`): another model (1.4 kg more at the wrists, another
-  `stand`). This policy was trained without them; a spec for it is a copy of `r1_flat.yaml`
-  with the dex3 files (not done yet).
+- **The arms do not swing**: the policy only moves the legs (the
+  [whole-body policy](#7-whole-body) moves them).
+- **With the Dex3-1 hands** (`model:=dex3`, MuJoCo and Gazebo): another model (1.4 kg more at
+  the wrists, another `stand`). This policy was trained without them. No fall in
+  `sim2sim --model dex3`, but mean error 0.23 in both simulators (0.14 / 0.13 without hands):
+  in MuJoCo it barely turns in place (0.08 rad/s for 0.6), in Gazebo a lateral command makes it
+  run away (vy 0.53, wz −0.62 for vy 0.2).
 
-## 7. On the real R1
+## 7. Whole body
+
+A second R1 policy moves 24 joints (legs, waist roll and yaw, both arms; the head is held) and
+is trained on the R1 with the Dex3-1 hands (`model:=dex3`, 0.71 kg each, fingers held). It
+comes with gaitos (`gaitos_policy/models/r1_fullbody.onnx`) but is not the default: pass its
+parameter file, which replaces the leg policy of `r1.yaml` (same controller `policy` and mode
+`locomotion_rl`). It was trained to keep walking while another program moves the arms: the file
+also lets `joint_targets` move them (`external_joints.groups: [arms]`).
+
+| MuJoCo, Dex3-1 hands | Left arm moved from outside |
+|:---:|:---:|
+| ![R1 with hands walking, turning in place both ways and turning while walking with the whole-body policy in MuJoCo, the arms swinging](../media/r1_mujoco_fullbody_rl.gif) | ![R1 with hands walking and turning while its left arm is waved and then held in front over joint_targets](../media/r1_mujoco_fullbody_arms_rl.gif) |
+| locomotion_rl → 0.6 m/s → 0.6 rad/s → 0.4 m/s turning 0.4 rad/s → −0.6 rad/s → 0.3 m/s → stop | 0.4 m/s → 0.6 rad/s → 0.3 m/s → −0.3 m/s; the left arm waved (4.5–10.5 s), then held in front |
+
+```bash
+P=$(ros2 pkg prefix gaitos_policy)/share/gaitos_policy/params/r1_fullbody_policy.yaml
+ros2 launch gaitos_mujoco sim.launch.py robot:=r1 model:=dex3 params:=$P   # or gaitos_gazebo
+ros2 service call /r1/mode/locomotion_rl std_srvs/srv/Trigger
+ros2 topic pub -r 10 /r1/cmd_vel geometry_msgs/msg/Twist "{linear: {x: 0.4}}"
+```
+
+**What it does** (`sim2sim`, Dex3-1 hands, arms free; Gazebo three runs, it is not
+deterministic):
+
+| Command (vx, vy, wz) | MuJoCo | Gazebo |
+|---|---|---|
+| 0.3, 0, 0 | 0.30 m/s | 0.34–0.35 m/s |
+| 0.6, 0, 0 | 0.66 m/s, veering −0.14 rad/s | 0.63–0.64 m/s, veering −0.22 to −0.24 rad/s |
+| 0, 0.2, 0 (side step) | 0.01 m/s (does not step sideways) | 0.00–0.02 m/s |
+| 0, 0, 0.6 (turn in place) | 0.40 rad/s | 0.41 / 0.49 / 0.43 rad/s |
+| −0.3, 0, 0 (backwards) | −0.20 m/s | −0.12 m/s, turning −0.11 to −0.13 rad/s |
+| 0.4, 0, 0.4 (turn walking) | 0.40 m/s, 0.30 rad/s | 0.36–0.39 m/s, 0.23–0.27 rad/s |
+| 0, 0, 0 | still | still |
+| **Mean error · highest tilt** | **0.12 · 0.31 rad** | **0.16 / 0.15 / 0.15 · 0.27 rad** |
+
+No falls. The leg policy with the hands gives 0.23 in both.
+
+**With an arm moved from outside** (the left arm over `joint_targets`, the same 7 commands):
+
+| Left arm | MuJoCo | Gazebo (three runs) |
+|---|---|---|
+| waved, shoulder pitch −0.2 to −1.4 rad every 3 s | 0.22, no fall | 0.26 / 0.29 / 0.24, no fall; 0.6 m/s gives 0.9–1.0 m/s, the side step walks forward 0.4–0.5 m/s |
+| held in front (shoulder pitch −1.2) | 0.24, no fall | **falls in 3 of 3** at 0.6 m/s (it speeds up to 1.5–1.75 m/s); 0.3 m/s gives 0.5–0.65 m/s |
+
+With an arm held in front it turns towards that side while walking (0.3 m/s gives 0.5 rad/s) in
+both simulators; Gazebo also leans it forward more (base pitch +0.10 against +0.06 rad, measured
+on the previous checkpoint), so it speeds up. The arm reaches its target with the same shoulder torque in both, and the arm masses
+are the same. The previous whole-body policy, never trained with external arms, fell at once.
+
+**How it walks** (training environment, arms free, randomized): at 0.6 m/s the hips swing
+±0.29–0.35 rad, the shoulders ±0.15–0.18 rad (the right one against its hip, the left one less
+coordinated); hip pitch −0.44 to −0.45, knee 0.61–0.67, shoulder pitch 0.24–0.29 (`stand`: −0.3,
+0.6, 0.2), the waist turned 0.19 rad.
+
+**Limits.** No side steps; at 0.6 m/s and backwards it veers; turning while walking gives
+about two thirds of the command. With an arm held in front walk slowly, and check
+it in Gazebo first. `joint_targets` keeps a joint where it was sent until the mode changes
+(`arm_sdk` hands it back after `command_timeout`): to give the arms back to the policy, change
+the mode (for example `balance_stand`, then `locomotion_rl`). Tried only in simulation.
+
+### How it was trained
+
+The spec is [`r1_fullbody.yaml`](../../gaitos_rl/specs/r1_fullbody.yaml); against `r1_flat.yaml`:
+24 joints with the waist and arm gains of `r1.yaml`; the hand masses randomized (±0.2 kg); a
+walking reference (`gait_reference`) for hip, knee and shoulder pitch on the gait phase of each
+foot (the step grows with vx, the knee bends in swing, each shoulder swings against its hip);
+`gait_symmetry` (each side repeats the other half a period later); `energy`, `base_height`;
+per-joint `pose_weights` (waist and hip roll / yaw held, the pitch joints left to the
+reference); smoothness penalties halved per joint (twice the joints); and pure turn and side-step
+commands (`turn_probability`, `lateral_probability`). See the
+[reward terms](../../gaitos_rl/README.md#reward-terms).
+
+The policy in gaitos is the end of a chain of runs, each continuing the previous one
+(`train --restore`), ~27 h on an RTX 4070 for runs 1, 4 to 9:
+
+| Run | From | What changed | Result |
+|---|---|---|---|
+| 1 | scratch, 300M, 7 h 50 min | an earlier spec: `arm_swing` on positions, no walking reference, weak pose of the pitch joints | walks, but bent forward (hips −0.64), the waist twisted 0.2 rad, the arms held back, still: it met the arm swing with a posture. Falls in gaitos |
+| 2, 3 | scratch | stricter posture (`pose` −1, `orientation` −10; then −0.5 / −5) | did not learn to walk in 50–80M steps: the penalties outweighed the tracking, the step reward (clipped at 0) stayed 0 |
+| 4 | run 1, 150M, 4 h | posture `pose_weights`, `arm_swing` on velocities, tracking 3 / 2 | upright, first that walks in gaitos (61M: MuJoCo 0.24, Gazebo 0.20), arms almost still |
+| 5 | run 4 at 61M, 150M, 4 h | `gait_reference` 1.5, pure turn / side-step commands | arms swing, passes Gazebo 3/3 (122M), but does not turn in place: the reference pinned the hips |
+| 6 | run 5 at 122M, 100M, 2 h 45 min ([`r1_fullbody_turn.yaml`](../../gaitos_rl/specs/r1_fullbody_turn.yaml)) | reference only walking (`walking_only`), turn tracking 4, 30 % pure turns | 91M: MuJoCo 0.13, Gazebo 0.15–0.17, turns in place; falls as soon as an arm is moved from outside |
+| 7 | run 6 at 91M, 150M, 4 h 6 min ([`r1_fullbody_arms.yaml`](../../gaitos_rl/specs/r1_fullbody_arms.yaml)) | the arms driven from outside 40 % of the time, 2–5 s, a new target every 0.5–2 s | 142M: Gazebo 0.17–0.18 with the arms free, no fall with a waved arm in MuJoCo, but falls in Gazebo with any external arm |
+| 8 | run 7 at 142M, 75M, 2 h 10 min ([`r1_fullbody_arms_hold.yaml`](../../gaitos_rl/specs/r1_fullbody_arms_hold.yaml)) | external arms 50 %, 2–15 s, targets held 0.5–8 s | 28M: MuJoCo 0.13, Gazebo 0.18–0.19, a held arm falls 2 of 3. From 38M on it walks backwards out of control with the arms free (forgetting: an arm is driven 75 % of the time) |
+| 9 | run 8 at 28M, 75M, 2 h 8 min ([`r1_fullbody_arms_mix.yaml`](../../gaitos_rl/specs/r1_fullbody_arms_mix.yaml)) | external arms 35 % (both arms free 42 % of the time), otherwise as run 8 | **76M: the policy in gaitos**. Better with the arms free and a waved arm in both simulators, still walks backwards; a held arm still falls in Gazebo (3 of 3) |
+
+Tried and dropped: more side-step commands and a looser hip roll (from run 6 at 91M) lost the
+turn in place and still did not step sideways; side steps would need a reference of their own.
+
+**Train again.** The current `r1_fullbody.yaml` has not been trained from scratch (runs 2 and 3,
+from scratch with a strict posture, never walked); the tested path is a walking policy
+continued with it. From a walking whole-body run:
+
+```bash
+python -m gaitos_rl.train specs/r1_fullbody.yaml --out runs/r1_fullbody_ref \
+  --restore runs/<walking run>/params.pkl
+python -m gaitos_rl.train specs/r1_fullbody_turn.yaml --out runs/r1_fullbody_turn \
+  --restore runs/r1_fullbody_ref/checkpoints/<one>.pkl
+python -m gaitos_rl.train specs/r1_fullbody_arms.yaml --out runs/r1_fullbody_arms \
+  --restore runs/r1_fullbody_turn/checkpoints/<one>.pkl
+python -m gaitos_rl.train specs/r1_fullbody_arms_hold.yaml --out runs/r1_fullbody_arms2 \
+  --restore runs/r1_fullbody_arms/checkpoints/<one>.pkl
+python -m gaitos_rl.train specs/r1_fullbody_arms_mix.yaml --out runs/r1_fullbody_arms3 \
+  --restore runs/r1_fullbody_arms2/checkpoints/<one>.pkl
+```
+
+then export several late checkpoints and run `sim2sim --sim mujoco` and three times
+`--sim gazebo` on each ([5](#5-check-it-in-gaitos-sim2sim)): the later ones fit the training
+physics more and do worse in Gazebo. Measure turning in place with several seeds: one
+randomized rollout can turn three times more than the policy does.
+
+**External arms.** Check every candidate of runs 7 to 9 three ways, arms free, an arm waved
+and an arm held still, with `sim2sim` and a node that sends `joint_targets` (the parameter file
+needs `external_joints.groups: [arms]`, as the one of gaitos_policy has): a checkpoint that
+handles the arms can forget a command with the arms free.
+
+## 8. On the real R1
 
 The parameter file goes on top of the real robot parameters ([R1 real](r1_real.md)). It has
 only been tried in simulation. A humanoid falls harder than a quadruped: on top of the
 [Go2 checklist](go2_rl.md#9-on-the-real-go2) (safety page, Gazebo first, `dry_run`, remote in
 hand), use a gantry or a harness for the first runs, and keep the PD gains of the training.
 
-## 8. Your own training
+## 9. Your own training
 
 | To | Change in the spec |
 |---|---|
@@ -308,9 +427,9 @@ hand), use a gantry or a harness for the first runs, and keep the PD gains of th
 | a different gait timing | `env.gait.duty` (time on the ground), `offsets` |
 | feet less crossed / wider | `env.min_feet_distance`, `rewards.feet_distance` |
 | more robust | `env.randomization` (pushes, friction, mass, PD gains, motor models), `env.noise` |
-| arms in the policy | add the arm joints to `policy.joints` (their `pose_weights`) |
+| arms in the policy | see [whole body](#7-whole-body) and `r1_fullbody.yaml` |
 
-## 9. Problems
+## 10. Problems
 
 As for the Go2 ([problems](go2_rl.md#11-problems)), and:
 
@@ -324,7 +443,7 @@ As for the Go2 ([problems](go2_rl.md#11-problems)), and:
 | fine in MuJoCo, drifts or turns by itself in Gazebo | the policy chatters (look at the joints at 5–10 Hz): stronger `action_rate`, `joint_acc`, a wide `kd_scale`, `action_delay` |
 | steps in place after the smoothness penalties | `joint_acc` / `action_rate` outweigh the tracking: compare their columns in `progress.csv`, lower them or train longer |
 
-## 10. Remake the clips
+## 11. Remake the clips
 
 From `src/gaitos`:
 
@@ -334,6 +453,22 @@ docs/tools/record_mujoco.sh r1 docs/media/r1_mujoco_rl.gif 1.5 19.5 "--distance 
   --at 10 "vel 0.4 0 0.4" --at 13 "vel 0 0 -0.6" --at 16 "vel 0.3 0 0" --at 18.5 "stop"
 GIF_OPTS="--skip 14" CAM="0.6 -3.5 1.0 0 0.1 1.5708" docs/tools/record_gazebo.sh r1 empty_fine docs/media/r1_gazebo_rl.gif \
   wait:20 mode:locomotion_rl wait:1 vel:0.3,0,0 wait:5 vel:0,0,0.6 wait:4 vel:0.3,0,0.4 wait:4 stop wait:3
+MODEL=dex3 PARAMS=$(ros2 pkg prefix gaitos_policy)/share/gaitos_policy/params/r1_fullbody_policy.yaml \
+  docs/tools/record_mujoco.sh r1 docs/media/r1_mujoco_fullbody_rl.gif 1.5 19.5 "--distance 2.3 --azimuth 135 --elevation -12" \
+  --at 2.5 "mode locomotion_rl" --at 3 "vel 0.6 0 0" --at 7 "vel 0 0 0.6" \
+  --at 10 "vel 0.4 0 0.4" --at 13 "vel 0 0 -0.6" --at 16 "vel 0.3 0 0" --at 18.5 "stop"
+# the left arm waved over joint_targets (4.5-10.5 s), then held in front
+ARM=$(python3 -c "
+import math
+for k in range(30):
+    t = 4.5 + 0.2 * k; s = math.sin(2 * math.pi * (t - 4.5) / 3)
+    for j, v in (('pitch', -0.8 + 0.6 * s), ('roll', 0.4 + 0.2 * s)):
+        print(f'--at {t:.1f} \"target left_shoulder_{j}_joint {v:.2f} 3\"', end=' ')
+print('--at 10.6 \"target left_shoulder_pitch_joint -1.2 3\" --at 10.6 \"target left_shoulder_roll_joint 0.3 3\"')")
+eval MODEL=dex3 PARAMS=$(ros2 pkg prefix gaitos_policy)/share/gaitos_policy/params/r1_fullbody_policy.yaml \
+  docs/tools/record_mujoco.sh r1 docs/media/r1_mujoco_fullbody_arms_rl.gif 1.5 19 \
+  "'--distance 2.3 --azimuth 135 --elevation -12'" --at 2.5 "'mode locomotion_rl'" --at 3 "'vel 0.4 0 0'" \
+  --at 8 "'vel 0 0 0.6'" --at 11 "'vel 0.3 0 0'" --at 15 "'vel -0.3 0 0'" --at 17.5 stop $ARM
 ```
 
 The R1 starts in `stand_up` and standing: the clips go to `locomotion_rl` directly (asking for

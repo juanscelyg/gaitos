@@ -264,6 +264,7 @@ void Gaitos::apply_external_joints()
     std::lock_guard<std::mutex> lock(inbox_mutex_);
     inbox.swap(external_inbox_);
   }
+  std::fill(state_.external_weight.begin(), state_.external_weight.end(), 0.0);
   if (external_.empty()) {
     return;
   }
@@ -305,6 +306,9 @@ void Gaitos::apply_external_joints()
     state_.command.position[i] = e.setpoint;
     state_.command.velocity[i] = 0.0;
     state_.command.effort[i] = 0.0;
+    if (i < state_.external_weight.size()) {
+      state_.external_weight[i] = 1.0;
+    }
   }
 }
 
@@ -372,6 +376,9 @@ void Gaitos::apply_command_overrides()
       }
     }
     const double w = o.weight;
+    if (i < state_.external_weight.size()) {
+      state_.external_weight[i] = std::max(state_.external_weight[i], w);
+    }
     const auto blend = [w](double controller, double external) {
         return (1.0 - w) * controller + w * external;
       };

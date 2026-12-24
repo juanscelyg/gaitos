@@ -1,0 +1,11 @@
+# R1 with Dex3-1 hands in Gazebo, on top of r1_gazebo.yaml:
+#   ros2 launch gaitos_gazebo sim.launch.py robot:=r1 model:=dex3
+# The simulated model is urdf/r1_dex3_gazebo.urdf (make_gazebo_urdf.py from urdf/r1_dex3.urdf and
+# config/gazebo.yaml): the hands are rigid bodies with their mass (0.7 kg each) and the meshes of
+# the Dex3-1 with the fingers straight; they have no collisions. gaitos and robot_state_publisher
+# get urdf/r1_dex3.urdf and srdf/r1_dex3.srdf (a stand pose for that weight).
+/**:
+  ros__parameters:
+    robot:
+      urdf: package://gaitos_description/robots/r1_description/urdf/r1_dex3.urdf
+      srdf: package://gaitos_description/robots/r1_description/srdf/r1_dex3.srdf

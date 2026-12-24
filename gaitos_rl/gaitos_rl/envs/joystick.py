@@ -16,6 +16,10 @@ What gaitos does at run time is reproduced here:
    the target q* = default + action_scale * clip(action) held for control_dt. With
    randomization.action_delay [s] (a range, per episode, rounded to physics steps) the previous
    target is kept that long into each control step (latency of the robot).
+ - external joints (joint_targets, arm_sdk): with env.external_joints, groups of policy joints
+   (an arm) are driven from outside now and then, as gaitos does over a controller: a setpoint
+   moving to random targets at a limited speed replaces the policy target, handed back blended
+   over release_time; the observation term external_joints tells the policy (0..1 per joint).
 """
 import jax
 import jax.numpy as jp
@@ -26,7 +30,22 @@ from mujoco import mjx
 
 REWARDS = ('tracking_lin_vel', 'tracking_ang_vel', 'lin_vel_z', 'ang_vel_xy', 'orientation',
            'torques', 'action_rate', 'joint_acc', 'feet_air_time', 'stand_still', 'pose', 'alive',
-           'feet_slip', 'feet_distance', 'feet_phase', 'termination')
+           'feet_slip', 'feet_distance', 'feet_phase', 'arm_swing', 'gait_reference', 'energy',
+           'base_height', 'gait_symmetry', 'termination')
+
+
+def mirror_map(joints):
+    """(index, sign) of the mirror of each joint: left_* <-> right_*, with the sign flipped for
+    roll and yaw joints (the mirror about the sagittal plane), e.g. waist_yaw -> -waist_yaw"""
+    index, sign = [], []
+    for j in joints:
+        other = (j.replace('left_', 'right_', 1) if j.startswith('left_') else
+                 j.replace('right_', 'left_', 1) if j.startswith('right_') else j)
+        if other not in joints:
+            raise ValueError(f'gait_symmetry: no mirror joint {other} of {j} in policy.joints')
+        index.append(joints.index(other))
+        sign.append(-1.0 if ('_roll' in j or '_yaw' in j) else 1.0)
+    return np.array(index), np.array(sign)
 
 
 def quat_to_mat(q):
@@ -70,6 +89,12 @@ def training_model(spec):
     for m in list(ms.meshes):
         ms.delete(m)
     ms.option.timestep = float(spec.env['sim_dt'])
+    # Joints without an actuator (the fingers of the R1 Dex3-1 model, which gaitos holds where
+    # they start): welded, their bodies keep their mass
+    actuated = {a.target for a in ms.actuators}
+    for j in list(ms.joints):
+        if j.type != mujoco.mjtJoint.mjJNT_FREE and j.name not in actuated:
+            ms.delete(j)
     model = ms.compile()
     feet = foot_geoms(model, robot)
     in_feet = {g for geoms in feet for g in geoms}
@@ -187,6 +212,48 @@ class JoystickEnv(Env):
         pw = spec.rewards.get('pose_weights')
         self.pose_weights = jp.array(np.ones(len(spec.joints)) if pw is None else
                                      np.broadcast_to(np.asarray(pw, dtype=float), (len(spec.joints),)))
+        # Arm swing: each [arm joint, leg joint] pair moves in opposition, dq_arm = -gain * dq_leg
+        # (joint velocities: shoulder pitch against the hip pitch of the same side). Velocities, not
+        # offsets from the default pose: with offsets a fixed posture (hips bent forward, arms held
+        # back) earns the whole reward without swinging, and that is what a policy learned.
+        sw = e.get('arm_swing', {}) or {}
+        pairs = sw.get('pairs', [])
+        bad = [j for pair in pairs for j in pair if j not in spec.joints]
+        if bad:
+            raise ValueError(f'env.arm_swing.pairs: not in policy.joints: {bad}')
+        self.swing_arm = jp.array([spec.joints.index(a) for a, _ in pairs], dtype=jp.int32)
+        self.swing_leg = jp.array([spec.joints.index(l) for _, l in pairs], dtype=jp.int32)
+        self.swing_gain = float(sw.get('gain', 1.0))
+        self.swing_sigma = float(sw.get('sigma', 1.0))
+        # Gait reference: joint trajectories on the gait phase of each foot (hip, knee, shoulder
+        # pitch of each side, in the order of the feet), about the default pose
+        gr = e.get('gait_reference', {}) or {}
+        ref_j = [j for k in ('hip', 'knee', 'shoulder') for j in gr.get(k, [])]
+        bad = [j for j in ref_j if j not in spec.joints]
+        if bad:
+            raise ValueError(f'env.gait_reference: not in policy.joints: {bad}')
+        for k in ('hip', 'knee', 'shoulder'):
+            if gr and len(gr.get(k, [])) != self.n_feet:
+                raise ValueError(f'env.gait_reference.{k}: one joint per foot ({self.n_feet})')
+        self.ref_on = bool(gr)
+        if self.ref_on:
+            self.ref_hip = jp.array([spec.joints.index(j) for j in gr['hip']], dtype=jp.int32)
+            self.ref_knee = jp.array([spec.joints.index(j) for j in gr['knee']], dtype=jp.int32)
+            self.ref_shoulder = jp.array([spec.joints.index(j) for j in gr['shoulder']], dtype=jp.int32)
+            self.ref_hip_gain = float(gr.get('hip_gain', 0.4))
+            self.ref_hip_max = float(gr.get('hip_max', 0.3))
+            self.ref_knee_swing = float(gr.get('knee_swing', 0.4))
+            self.ref_shoulder_ratio = float(gr.get('shoulder_ratio', 1.0))
+            self.ref_shoulder_min = float(gr.get('shoulder_min', 0.0))
+            self.ref_sigma = float(gr.get('sigma', 0.05))
+            self.ref_walking_only = bool(gr.get('walking_only', False))
+        self.base_height_target = float(e.get('base_height_target', 0.0))
+        # Gait symmetry: q(t) against the mirror of q(t - phase_period / 2), walking straight
+        self.sym_lag = 0
+        if spec.rewards.get('gait_symmetry', 0.0):
+            self.sym_lag = max(1, int(round(0.5 * self.phase_period / self.dt)))
+            mi, ms_ = mirror_map(list(spec.joints))
+            self.mirror_index, self.mirror_sign = jp.array(mi), jp.array(ms_)
 
         self.default_q = jp.array(spec.default_q)
         self.action_scale = jp.array(spec.action_scale)
@@ -212,6 +279,24 @@ class JoystickEnv(Env):
         self.push_velocity = float(r.get('push_velocity', 0.0))
         self.noise = e.get('noise', {})
 
+        # External joints: groups (e.g. an arm) of policy joints driven from outside at times
+        x = e.get('external_joints', {}) or {}
+        groups = x.get('groups', [])
+        bad = [j for g in groups for j in g if j not in spec.joints]
+        if bad:
+            raise ValueError(f'env.external_joints.groups: not in policy.joints: {bad}')
+        member = np.zeros((max(len(groups), 1), len(spec.joints)))
+        for k, g in enumerate(groups):
+            member[k, [spec.joints.index(j) for j in g]] = 1.0
+        self.ext_member = jp.array(member)                      # [groups, joints]
+        self.ext_groups = len(groups)
+        self.ext_probability = float(x.get('probability', 0.0))
+        to_steps = lambda r_: (max(1, int(round(r_[0] / self.dt))), max(1, int(round(r_[1] / self.dt))))
+        self.ext_interval = to_steps(x.get('interval', [2.0, 5.0]))          # on/off draws
+        self.ext_target_interval = to_steps(x.get('target_interval', [0.5, 2.0]))
+        self.ext_speed = tuple(float(v) for v in x.get('speed', [0.5, 4.0]))  # [rad/s]
+        self.ext_release = float(x.get('release_time', 0.2))                 # [s], as gaitos
+
     # Brax interface
     @property
     def observation_size(self):
@@ -226,10 +311,55 @@ class JoystickEnv(Env):
         return 'mjx'
 
     def _sample_command(self, rng):
+        """vx, vy, wz uniform in their ranges; with zero_probability all 0, with turn_probability
+        only wz (turning in place, at least min_turn) and with lateral_probability only vy (at
+        least min_lateral): drawn independently, those pure commands are rare"""
+        c = self.spec.env['command']
         k1, k2 = jax.random.split(rng)
         cmd = jax.random.uniform(k1, (3,), minval=self.cmd_lo, maxval=self.cmd_hi)
-        zero = jax.random.uniform(k2) < self.spec.env['command'].get('zero_probability', 0.0)
-        return jp.where(zero, jp.zeros(3), cmd)
+        u = jax.random.uniform(k2)
+        p_zero = c.get('zero_probability', 0.0)
+        p_turn = p_zero + c.get('turn_probability', 0.0)
+        p_lat = p_turn + c.get('lateral_probability', 0.0)
+        at_least = lambda x, m: jp.where(x < 0.0, -1.0, 1.0) * jp.maximum(jp.abs(x), m)
+        turn = jp.array([0.0, 0.0, at_least(cmd[2], c.get('min_turn', 0.0))])
+        lateral = jp.array([0.0, at_least(cmd[1], c.get('min_lateral', 0.0)), 0.0])
+        return jp.where(u < p_zero, jp.zeros(3), jp.where(u < p_turn, turn,
+                        jp.where(u < p_lat, lateral, cmd)))
+
+    def gait_reference(self, phase, cmd, moving):
+        """Offsets from the default pose of the hip, knee and shoulder pitch of each foot's side
+        on its gait phase: in swing (phase < 1 - duty) the hip goes from behind (+A) to the front
+        (-A; hip pitch < 0: forward) and the knee bends up to knee_swing and back; in stance the hip
+        goes back to +A. A = hip_gain * vx, at most hip_max (walking backwards: the other way). The
+        shoulder swings against the hip of its side, ratio * A, at least shoulder_min walking."""
+        swing = 1.0 - self.gait_duty
+        in_swing = phase < swing
+        u = jp.where(in_swing, phase / swing, (phase - swing) / self.gait_duty)
+        unit = jp.where(in_swing, jp.cos(jp.pi * u), -jp.cos(jp.pi * u))
+        amp = jp.clip(self.ref_hip_gain * cmd[0], -self.ref_hip_max, self.ref_hip_max)
+        walking = jp.abs(cmd[0]) > 0.1
+        amp_s = jp.sign(amp) * jp.maximum(self.ref_shoulder_ratio * jp.abs(amp),
+                                          self.ref_shoulder_min * walking)
+        hip = amp * unit
+        knee = self.ref_knee_swing * jp.where(in_swing, jp.sin(jp.pi * u), 0.0) * moving
+        shoulder = -amp_s * unit
+        return hip, knee, shoulder
+
+    def gait_reference_reward(self, q, phase, cmd, moving, own):
+        """exp(-mean squared error to the gait reference / sigma), the joints driven from
+        outside left out; with walking_only, 0 when moving with |vx| <= 0.1"""
+        hip, knee, shoulder = self.gait_reference(phase, cmd, moving)
+        idx = jp.concatenate([self.ref_hip, self.ref_knee, self.ref_shoulder])
+        ref = self.default_q[idx] + jp.concatenate([hip, knee, shoulder])
+        m = own[idx]
+        err = jp.sum(m * jp.square(q[idx] - ref)) / jp.maximum(jp.sum(m), 1.0)
+        r = jp.exp(-err / self.ref_sigma)
+        if self.ref_walking_only:
+            # 0 while moving without walking (turning in place, side steps): the reference has no
+            # step for them and would pin the hips to the default pose
+            r = r * ((jp.abs(cmd[0]) > 0.1) | jp.logical_not(moving))
+        return r
 
     def reset(self, rng):
         rng, k_q, k_cmd, k_kp, k_kd, k_obs, k_delay = jax.random.split(rng, 7)
@@ -252,6 +382,17 @@ class JoystickEnv(Env):
             'delay': jax.random.randint(k_delay, (), self.delay_steps[0], self.delay_steps[1] + 1),
             'last_target': self.default_q,
             'last_dq': jp.zeros(n),
+            'q_hist': jp.tile(self.default_q, (max(self.sym_lag, 1), 1)),
+            # external_joints: 1 for a policy joint driven by an external target (joint_targets,
+            # arm_sdk in gaitos), 0 otherwise
+            'external': jp.zeros(n),
+            'ext_on': jp.zeros(max(self.ext_groups, 1), dtype=bool),
+            'ext_weight': jp.zeros(max(self.ext_groups, 1)),
+            'ext_timer': jp.ones(max(self.ext_groups, 1), dtype=jp.int32),
+            'ext_target_timer': jp.ones(max(self.ext_groups, 1), dtype=jp.int32),
+            'ext_setpoint': self.default_q,
+            'ext_target': self.default_q,
+            'ext_speed': jp.ones(n),
         }
         obs = self.observation(data, info, k_obs)
         metrics = {f'reward/{k}': jp.zeros(()) for k in REWARDS}
@@ -277,6 +418,7 @@ class JoystickEnv(Env):
             'velocity_command': jp.clip(info['command'], -self.max_command, self.max_command),
             'joint_pos': q, 'joint_vel': dq, 'last_action': info['last_act'],
             'gait_phase': jp.array([jp.sin(phase), jp.cos(phase)]),
+            'external_joints': info['external'],
         }
         parts = []
         keys = jax.random.split(rng, len(spec.terms))
@@ -289,14 +431,50 @@ class JoystickEnv(Env):
             parts.append(jp.clip(x * jp.array(scale), -clip, clip))
         return jp.concatenate(parts)
 
+    def external_step(self, info, policy_target, rng):
+        """One control step of the external joints: each group is switched on (probability) or
+        off at random intervals; on, a setpoint goes to random targets within the joint limits
+        at a random speed (gaitos joint_targets), starting from the policy target; off, its
+        weight falls to 0 over release_time. Returns the applied target and the new info"""
+        G, n = self.ext_groups, self.action_size
+        k_on, k_t, k_tt, k_tgt, k_sp = jax.random.split(rng, 5)
+        timer = info['ext_timer'] - 1
+        draw = timer <= 0
+        on = jp.where(draw, jax.random.uniform(k_on, (G,)) < self.ext_probability, info['ext_on'])
+        timer = jp.where(draw, jax.random.randint(k_t, (G,), *self.ext_interval), timer)
+        started = on & ~info['ext_on'] & (info['ext_weight'] <= 0.0)
+        member = self.ext_member > 0.0                                  # [G, n]
+        started_j = jp.any(member & started[:, None], axis=0)
+        setpoint = jp.where(started_j, policy_target, info['ext_setpoint'])
+        # New random targets and speeds
+        tt = info['ext_target_timer'] - 1
+        new = (tt <= 0) | started
+        tt = jp.where(new, jax.random.randint(k_tt, (G,), *self.ext_target_interval), tt)
+        new_j = jp.any(member & new[:, None], axis=0)
+        tgt = jp.where(new_j, jax.random.uniform(k_tgt, (n,), minval=self.q_lo, maxval=self.q_hi),
+                       info['ext_target'])
+        speed = jp.where(new_j, jax.random.uniform(k_sp, (n,), minval=self.ext_speed[0],
+                                                   maxval=self.ext_speed[1]), info['ext_speed'])
+        step = speed * self.dt
+        setpoint = setpoint + jp.clip(tgt - setpoint, -step, step)
+        # Weight: 1 while on, falling over release_time when handed back
+        fall = self.dt / self.ext_release if self.ext_release > 0.0 else 1.0
+        weight = jp.where(on, 1.0, jp.clip(info['ext_weight'] - fall, 0.0, 1.0))
+        w_j = jp.max(self.ext_member * weight[:, None], axis=0)         # [n]
+        return {'target': (1.0 - w_j) * policy_target + w_j * setpoint, 'external': w_j,
+                'ext_on': on, 'ext_weight': weight, 'ext_timer': timer, 'ext_target_timer': tt,
+                'ext_setpoint': setpoint, 'ext_target': tgt, 'ext_speed': speed}
+
     def step(self, state, action):
         spec, e, w = self.spec, self.spec.env, self.spec.rewards
         info = dict(state.info)
-        rng, k_push, k_cmd, k_obs = jax.random.split(info['rng'], 4)
+        rng, k_push, k_cmd, k_obs, k_ext = jax.random.split(info['rng'], 5)
         clip_a = float(spec.policy.get('clip_actions', 1.0))
         a = jp.clip(action, -clip_a, clip_a)
         # PolicyController clamps the target to the joint limits, PdPassthrough to the margin
-        target = jp.clip(self.default_q + self.action_scale * a, self.q_lo, self.q_hi)
+        policy_target = jp.clip(self.default_q + self.action_scale * a, self.q_lo, self.q_hi)
+        ext = self.external_step(info, policy_target, k_ext) if self.ext_groups else {}
+        target = ext['target'] if ext else policy_target
         kp, kd = info['kp'], info['kd']
         prev_target, delay = info['last_target'], info['delay']
 
@@ -342,7 +520,6 @@ class JoystickEnv(Env):
         fallen = (g[2] > -jp.cos(e['max_tilt'])) | (data.qpos[2] < e['min_base_height'])
         fallen = fallen | jp.any(jp.isnan(data.qpos))
         sigma = w.get('tracking_sigma', 0.25)
-        dev = jp.sum(self.pose_weights * jp.square(q - self.default_q))
 
         # Gait phase (gait_phase of PolicyController): swing while the phase of a foot is below
         # 1 - duty, with a sine height profile; standing still, both feet down
@@ -358,6 +535,29 @@ class JoystickEnv(Env):
             r_dist = jp.clip(e.get('min_feet_distance', 0.0) - lateral, 0.0, None)
         else:
             r_dist = jp.zeros(())
+        # Joints driven from outside: out of the pose, symmetry, energy and arm swing terms (the
+        # policy does not move them)
+        own = 1.0 - (ext['external'] > 0.0) if ext else jp.ones(self.action_size)
+        dev = jp.sum(own * self.pose_weights * jp.square(q - self.default_q))
+        # Arm swing against the legs (velocities); energy; base not lower than the target
+        if self.swing_arm.shape[0]:
+            err = dq[self.swing_arm] + self.swing_gain * dq[self.swing_leg]
+            ok = own[self.swing_arm]          # an arm driven from outside counts as swinging
+            r_swing = jp.mean(ok * jp.exp(-jp.square(err) / self.swing_sigma) + (1.0 - ok))
+        else:
+            r_swing = jp.zeros(())
+        r_ref = self.gait_reference_reward(q, phase, cmd, moving, own) if self.ref_on else jp.zeros(())
+        q_hist = info['q_hist']
+        if self.sym_lag:
+            slot = step % self.sym_lag
+            past = q_hist[slot]                       # q of sym_lag steps ago
+            mirrored = self.mirror_sign * (past[self.mirror_index] - self.default_q[self.mirror_index]) + self.default_q
+            straight = (jp.abs(cmd[0]) > 0.1) & (jp.abs(cmd[1]) < 0.1) & (jp.abs(cmd[2]) < 0.1)
+            both = own * own[self.mirror_index]
+            r_sym = jp.sum(both * jp.square(q - mirrored)) * straight * (step > self.sym_lag)
+            q_hist = q_hist.at[slot].set(q)
+        else:
+            r_sym = jp.zeros(())
         terms = {
             'tracking_lin_vel': jp.exp(-jp.sum(jp.square(cmd[:2] - v[:2])) / sigma),
             'tracking_ang_vel': jp.exp(-jp.square(cmd[2] - wv[2]) / sigma),
@@ -374,6 +574,11 @@ class JoystickEnv(Env):
             'feet_slip': jp.sum(contact * jp.sum(jp.square(feet_vel[:, :2]), axis=1)),
             'feet_distance': r_dist,
             'feet_phase': jp.exp(-jp.sum(jp.square(clearance - z_des)) / 0.01),
+            'arm_swing': r_swing,
+            'gait_reference': r_ref,
+            'energy': jp.sum(own * jp.abs(tau * dq)),
+            'base_height': jp.square(jp.clip(self.base_height_target - data.qpos[2], 0.0, None)),
+            'gait_symmetry': r_sym,
             'termination': fallen.astype(jp.float32),
         }
         shaped = sum(w.get(k, 0.0) * terms[k] for k in REWARDS if k != 'termination')
@@ -381,7 +586,8 @@ class JoystickEnv(Env):
 
         resample = step % self.resample_steps == 0
         info.update(
-            rng=rng, last_act=a, last_target=target, last_dq=dq, step=step, feet_air_time=air_time, last_contact=contact,
+            rng=rng, last_act=a, last_target=target, last_dq=dq, step=step, q_hist=q_hist,
+            **{k: v for k, v in ext.items() if k != 'target'}, feet_air_time=air_time, last_contact=contact,
             command=jp.where(resample, self._sample_command(k_cmd), cmd))
         obs = self.observation(data, info, k_obs)
         # Keep the metrics the Brax wrappers add (e.g. 'reward')
@@ -393,7 +599,8 @@ class JoystickEnv(Env):
 
 def randomization_fn(env):
     """Brax randomization_fn(sys, rng), per environment: friction (feet and ground together, as
-    MuJoCo takes the larger one of a contact), the mass of the base and, if the spec gives them,
+    MuJoCo takes the larger one of a contact), the mass of the base, of the bodies of
+    randomization.body_mass and, if the spec gives them,
     the armature, damping and friction loss of the joints of the policy (absolute ranges, each
     joint on its own): the motor models differ between simulators and the robot (the R1 MJCF
     has armature 0.01, its Gazebo URDF none and 10 times the damping)"""
@@ -401,17 +608,31 @@ def randomization_fn(env):
     f_lo, f_hi = r.get('friction', [1.0, 1.0])
     m_lo, m_hi = r.get('base_mass', [0.0, 0.0])
     joint = {k: r[k] for k in ('armature', 'joint_damping', 'joint_friction') if k in r}
+    # Added mass of named bodies, each on its own (e.g. the hands: {left_hand_palm_link: [lo, hi]})
+    extra = r.get('body_mass', {}) or {}
+    extra_ids, extra_lo, extra_hi = [], [], []
+    for name, (lo, hi) in extra.items():
+        b = mujoco.mj_name2id(env.mj_model, mujoco.mjtObj.mjOBJ_BODY, name)
+        if b < 0:
+            raise ValueError(f'randomization.body_mass: no body {name} in {env.spec.robot.mjcf}')
+        extra_ids.append(b)
+        extra_lo.append(lo)
+        extra_hi.append(hi)
+    extra_ids, extra_lo, extra_hi = jp.array(extra_ids, dtype=jp.int32), jp.array(extra_lo), jp.array(extra_hi)
     field = {'armature': 'dof_armature', 'joint_damping': 'dof_damping', 'joint_friction': 'dof_frictionloss'}
     dofs = env.dadr
 
     def fn(sys, rng):
         @jax.vmap
         def sample(key):
-            k1, k2, k3 = jax.random.split(key, 3)
+            k1, k2, k3, k4 = jax.random.split(key, 4)
             mu = jax.random.uniform(k1, minval=f_lo, maxval=f_hi)
+            mass = sys.body_mass.at[env.base_body].add(jax.random.uniform(k2, minval=m_lo, maxval=m_hi))
+            if extra_ids.shape[0]:
+                mass = mass.at[extra_ids].add(jax.random.uniform(
+                    k4, (extra_ids.shape[0],), minval=extra_lo, maxval=extra_hi))
             out = {'geom_friction': sys.geom_friction.at[env.friction_geoms, 0].set(mu),
-                   'body_mass': sys.body_mass.at[env.base_body].add(
-                       jax.random.uniform(k2, minval=m_lo, maxval=m_hi))}
+                   'body_mass': mass}
             for key_j, (name, (lo, hi)) in zip(jax.random.split(k3, max(1, len(joint))), joint.items()):
                 v = jax.random.uniform(key_j, (dofs.shape[0],), minval=lo, maxval=hi)
                 out[field[name]] = getattr(sys, field[name]).at[dofs].set(v)

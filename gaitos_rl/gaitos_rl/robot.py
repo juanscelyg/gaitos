@@ -43,6 +43,7 @@ def ros_parameters(path):
 @dataclass
 class RobotDescription:
     name: str
+    model: str            # model variant of gaitos_mujoco ('' or e.g. dex3)
     joints: list          # gaitos robot order (the order of the robot file)
     poses: dict           # SRDF group_state name -> {joint: value}
     mjcf: str             # MuJoCo scene of gaitos_mujoco
@@ -121,11 +122,30 @@ def srdf_group(path, group, urdf=None):
     return joints_of(group, set())
 
 
-def load_robot(robot):
-    """RobotDescription of a gaitos robot (go2, r1, nao) with its MuJoCo backend"""
+def merged(base, over):
+    """base updated with over, dictionaries merged key by key (as ROS 2 parameter files)"""
+    out = dict(base)
+    for k, v in over.items():
+        out[k] = merged(out[k], v) if isinstance(v, dict) and isinstance(out.get(k), dict) else v
+    return out
+
+
+def load_robot(robot, model=''):
+    """RobotDescription of a gaitos robot (go2, r1, nao) with its MuJoCo backend; `model` is a
+    model variant of gaitos_mujoco (model:=<model>, e.g. dex3: the R1 with Dex3-1 hands), whose
+    file params/<robot>_<model>_mujoco.yaml goes on top of the robot and backend files, as the
+    launch does"""
     desc = share_dir('gaitos_description')
     config = ros_parameters(os.path.join(desc, 'robots', f'{robot}_description', 'config', f'{robot}.yaml'))
-    mujoco_params = ros_parameters(os.path.join(share_dir('gaitos_mujoco'), 'params', f'{robot}_mujoco.yaml'))
+    params_dir = os.path.join(share_dir('gaitos_mujoco'), 'params')
+    mujoco_params = ros_parameters(os.path.join(params_dir, f'{robot}_mujoco.yaml'))
+    if model:
+        path = os.path.join(params_dir, f'{robot}_{model}_mujoco.yaml')
+        if not os.path.exists(path):
+            raise FileNotFoundError(f'no model {model} for {robot}: {path} not found')
+        variant = ros_parameters(path)
+        config = merged(config, variant)
+        mujoco_params = merged(mujoco_params, variant)
     r = config['robot']
     srdf = resolve(r['srdf'])
     joints = r.get('joints') or srdf_group(srdf, 'all', resolve(r['urdf']))
@@ -139,7 +159,7 @@ def load_robot(robot):
     margins = [a.get('position_margin', 0.0) for a in config.get('actuators', {}).values()
                if isinstance(a, dict)]
     return RobotDescription(
-        name=r.get('name', robot), joints=list(joints), poses=srdf_poses(srdf),
+        name=r.get('name', robot), model=model, joints=list(joints), poses=srdf_poses(srdf),
         mjcf=resolve(hw['model']), base_body=hw.get('base_body', r.get('base_link', 'base')),
         feet=feet, config=config,
         hold_gains=(float(hold.get('kp', 100.0)), float(hold.get('kd', 2.0))),

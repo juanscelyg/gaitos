@@ -5,10 +5,12 @@ lockstep), with ros_gz_sim, the /clock bridge, robot_state_publisher and optiona
 
     ros2 launch gaitos_gazebo sim.launch.py robot:=go2 [headless:=true] [rviz:=true]
     ros2 launch gaitos_gazebo sim.launch.py robot:=r1 world:=empty_fine
+    ros2 launch gaitos_gazebo sim.launch.py robot:=r1 model:=dex3     # R1 with Dex3-1 hands
     ros2 service call /go2/mode/stand_up std_srvs/srv/Trigger
 
 The simulated model is the robot URDF, or its physics variant urdf/<robot>_gazebo.urdf when it
-exists (made by gaitos_description make_gazebo_urdf.py), plus the plugin.
+exists (made by gaitos_description make_gazebo_urdf.py), plus the plugin. model:=<variant> picks
+urdf/<robot>_<variant>_gazebo.urdf, the URDF and SRDF of the variant and params/<robot>_<variant>_gazebo.yaml.
 """
 import importlib.util
 import os
@@ -43,8 +45,9 @@ def launch_setup(context):
     world = LaunchConfiguration('world').perform(context) or DEFAULT_WORLD.get(robot, 'empty')
     headless = LaunchConfiguration('headless').perform(context) == 'true'
     z = LaunchConfiguration('z').perform(context) or str(SPAWN_Z.get(robot, 0.3))
+    variant = LaunchConfiguration('model').perform(context)
     gl = gaitos_launch()
-    base, urdf, srdf = gl.description(robot)
+    base, urdf, srdf = gl.description(robot, variant)
     share = get_package_share_directory('gaitos_gazebo')
 
     # Parameters of the node inside Gazebo: the same chain as gaitos.launch.py, as files
@@ -56,12 +59,17 @@ def launch_setup(context):
     params = [os.path.join(get_package_share_directory('gaitos'), 'params', 'gaitos.yaml'),
               os.path.join(base, 'config', f'{robot}.yaml'),
               os.path.join(share, 'params', f'{robot}_gazebo.yaml')]
+    if variant:
+        params.append(os.path.join(share, 'params', f'{robot}_{variant}_gazebo.yaml'))
+        if not os.path.exists(params[-1]):
+            raise RuntimeError(f'no model {variant} for {robot}: {params[-1]} not found')
     params += [p.strip() for p in LaunchConfiguration('params').perform(context).split(',') if p.strip()]
     params.append(desc_file)
 
     # Simulated model: physics variant of the URDF (if any) plus the plugin
-    variant = os.path.join(base, 'urdf', f'{robot}_gazebo.urdf')
-    with open(variant if os.path.exists(variant) else os.path.join(base, 'urdf', f'{robot}.urdf')) as f:
+    name = f'{robot}_{variant}' if variant else robot
+    physics = os.path.join(base, 'urdf', f'{name}_gazebo.urdf')
+    with open(physics if os.path.exists(physics) else os.path.join(base, 'urdf', f'{name}.urdf')) as f:
         model = f.read()
     plugin = ('  <gazebo>\n    <plugin filename="gaitos_gz_system" name="gaitos::gazebo::GaitosGzSystem">\n'
               f'      <ros>\n        <namespace>{namespace}</namespace>\n'
@@ -111,7 +119,9 @@ def launch_setup(context):
 
 def generate_launch_description():
     return LaunchDescription([
-        DeclareLaunchArgument('robot', default_value='go2', description='go2, r1'),
+        DeclareLaunchArgument('robot', default_value='go2', description='go2, r1, nao'),
+        DeclareLaunchArgument('model', default_value='',
+                              description='model variant: dex3 (robot:=r1, Dex3-1 hands)'),
         DeclareLaunchArgument('namespace', default_value=''),
         DeclareLaunchArgument('world', default_value='', description='empty, empty_fine or an SDF path'),
         DeclareLaunchArgument('headless', default_value='false'),

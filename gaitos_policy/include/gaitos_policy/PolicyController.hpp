@@ -72,7 +72,7 @@ class PolicyController : public gaitos::ControllerBase
 {
 public:
   enum class Term {BaseLinVel, BaseAngVel, ProjectedGravity, VelocityCommand, JointPos, JointVel,
-    LastAction, GaitPhase};
+    LastAction, GaitPhase, ExternalJoints};
 
   void activate(const gaitos::RobotState & state) override;
   bool update(

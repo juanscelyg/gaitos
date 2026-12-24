@@ -107,6 +107,11 @@ def main():
 
     spec = load_spec(os.path.join(args.run, 'spec.yaml'))
     params = brax_model.load_params(args.checkpoint or os.path.join(args.run, 'params.pkl'))
+    from gaitos_rl.train import neutral_constant_inputs
+    constant = int((np.asarray(params[0].std) < 1e-3).sum())
+    if constant:   # e.g. external_joints of a first phase: raw 0/1 rather than divided by ~0
+        print(f'{constant} observations never changed in training: exported with mean 0, std 1')
+        params = neutral_constant_inputs(params)
     normalizer, policy_params = params[0], params[1]
     n_obs, n_act = spec.observation_size, len(spec.joints)
     layers = dense_layers(policy_params)
@@ -137,10 +142,13 @@ def main():
     with open(onnx_path, 'wb') as f:
         f.write(model.SerializeToString())
     yaml_path = os.path.join(out_dir, f'{spec.robot.name}_policy.yaml')
+    model_arg = f'model:={spec.robot.model} ' if spec.robot.model else ''
     with open(yaml_path, 'w') as f:
         f.write(f'# gaitos_rl export of {os.path.abspath(args.run)}\n'
-                f'#   ros2 launch gaitos_mujoco sim.launch.py robot:={spec.robot.name} '
+                f'#   ros2 launch gaitos_mujoco sim.launch.py robot:={spec.robot.name} {model_arg}'
                 f'params:={os.path.abspath(yaml_path)}\n')
+        if spec.robot.model:   # read by sim2sim: the policy was trained on this model
+            f.write(f'# gaitos_rl model: {spec.robot.model}\n')
         yaml.safe_dump(gaitos_parameters(spec, onnx_path), f, sort_keys=False, default_flow_style=None)
     print(f'ONNX = JAX (max diff {worst:.2g}); {n_obs} observations -> {n_act} actions\n'
           f'  {onnx_path}\n  {os.path.abspath(yaml_path)}')

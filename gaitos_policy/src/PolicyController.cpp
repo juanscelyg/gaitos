@@ -23,6 +23,7 @@ const std::map<std::string, PolicyController::Term> kTerms{
   {"velocity_command", PolicyController::Term::VelocityCommand},
   {"joint_pos", PolicyController::Term::JointPos},
   {"joint_vel", PolicyController::Term::JointVel},
+  {"external_joints", PolicyController::Term::ExternalJoints},
   {"last_action", PolicyController::Term::LastAction},
   {"gait_phase", PolicyController::Term::GaitPhase}};
 
@@ -113,7 +114,8 @@ bool PolicyController::on_initialize()
       }
       std::size_t size = 3;
       switch (it->second) {
-        case Term::JointPos: case Term::JointVel: case Term::LastAction: size = n; break;
+        case Term::JointPos: case Term::JointVel: case Term::LastAction:
+        case Term::ExternalJoints: size = n; break;
         case Term::GaitPhase: size = 2; break;
         default: break;
       }
@@ -215,6 +217,12 @@ void PolicyController::build_observation(
           put(std::cos(a), s[1]);
           break;
         }
+      case Term::ExternalJoints:   // 0..1 per joint: driven from outside (previous cycle)
+        for (std::size_t j = 0; j < joints_.size(); ++j) {
+          const auto r = joints_[j];
+          put(r < state.external_weight.size() ? state.external_weight[r] : 0.0, s[j]);
+        }
+        break;
     }
   }
 }

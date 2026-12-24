@@ -1,11 +1,15 @@
 <?xml version="1.0"?>
-<!-- r1.urdf with the Dex3-1 hands as rigid bodies (their mass), for the gaitos model of mjcf/r1_dex3.xml -->
+<!-- r1.urdf with the Dex3-1 hands as rigid bodies (their mass), for the gaitos model of mjcf/r1_dex3.xml.
+     Hand visuals: the G1 Dex3-1 meshes with the fingers straight (zero), placed as in mjcf/r1_dex3.xml -->
 <robot name="R1">
   <material name="dark">
     <color rgba="0.4 0.4 0.4 1" />
   </material>
   <material name="light_grey">
     <color rgba="0.7 0.7 0.7 1" />
+  </material>
+  <material name="hand">
+    <color rgba="0.24 0.24 0.26 1" />
   </material>
   <material name="white">
     <color rgba="0.95 0.95 0.95 1" />
@@ -1106,6 +1110,62 @@
       <mass value="0.69654599" />
       <inertia ixx="0.000761538676" ixy="-0.000301755811" ixz="-2.88442802e-06" iyy="0.00157869325" iyz="-5.3652219e-07" izz="0.00162372776" />
     </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://r1_description/meshes/left_hand_palm_link.STL" />
+      </geometry>
+      <material name="hand" />
+    </visual>
+    <visual>
+      <origin xyz="0.0255 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://r1_description/meshes/left_hand_thumb_0_link.STL" />
+      </geometry>
+      <material name="hand" />
+    </visual>
+    <visual>
+      <origin xyz="0.023 -0.0193 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://r1_description/meshes/left_hand_thumb_1_link.STL" />
+      </geometry>
+      <material name="hand" />
+    </visual>
+    <visual>
+      <origin xyz="0.023 -0.0651 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://r1_description/meshes/left_hand_thumb_2_link.STL" />
+      </geometry>
+      <material name="hand" />
+    </visual>
+    <visual>
+      <origin xyz="0.0777 0.0016 -0.0285" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://r1_description/meshes/left_hand_middle_0_link.STL" />
+      </geometry>
+      <material name="hand" />
+    </visual>
+    <visual>
+      <origin xyz="0.1235 0.0016 -0.0285" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://r1_description/meshes/left_hand_middle_1_link.STL" />
+      </geometry>
+      <material name="hand" />
+    </visual>
+    <visual>
+      <origin xyz="0.0777 0.0016 0.0285" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://r1_description/meshes/left_hand_index_0_link.STL" />
+      </geometry>
+      <material name="hand" />
+    </visual>
+    <visual>
+      <origin xyz="0.1235 0.0016 0.0285" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://r1_description/meshes/left_hand_index_1_link.STL" />
+      </geometry>
+      <material name="hand" />
+    </visual>
   </link>
   <joint name="left_hand_palm_joint" type="fixed">
     <origin xyz="0.075 0.003 0" rpy="0 0 0" />
@@ -1118,6 +1178,62 @@
       <mass value="0.69654599" />
       <inertia ixx="0.000761538676" ixy="0.000301755811" ixz="-2.88442802e-06" iyy="0.00157869325" iyz="5.3652219e-07" izz="0.00162372776" />
     </inertial>
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://r1_description/meshes/right_hand_palm_link.STL" />
+      </geometry>
+      <material name="hand" />
+    </visual>
+    <visual>
+      <origin xyz="0.0255 0 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://r1_description/meshes/right_hand_thumb_0_link.STL" />
+      </geometry>
+      <material name="hand" />
+    </visual>
+    <visual>
+      <origin xyz="0.023 0.0193 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://r1_description/meshes/right_hand_thumb_1_link.STL" />
+      </geometry>
+      <material name="hand" />
+    </visual>
+    <visual>
+      <origin xyz="0.023 0.0651 0" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://r1_description/meshes/right_hand_thumb_2_link.STL" />
+      </geometry>
+      <material name="hand" />
+    </visual>
+    <visual>
+      <origin xyz="0.0777 -0.0016 -0.0285" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://r1_description/meshes/right_hand_middle_0_link.STL" />
+      </geometry>
+      <material name="hand" />
+    </visual>
+    <visual>
+      <origin xyz="0.1235 -0.0016 -0.0285" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://r1_description/meshes/right_hand_middle_1_link.STL" />
+      </geometry>
+      <material name="hand" />
+    </visual>
+    <visual>
+      <origin xyz="0.0777 -0.0016 0.0285" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://r1_description/meshes/right_hand_index_0_link.STL" />
+      </geometry>
+      <material name="hand" />
+    </visual>
+    <visual>
+      <origin xyz="0.1235 -0.0016 0.0285" rpy="0 0 0" />
+      <geometry>
+        <mesh filename="package://r1_description/meshes/right_hand_index_1_link.STL" />
+      </geometry>
+      <material name="hand" />
+    </visual>
   </link>
   <joint name="right_hand_palm_joint" type="fixed">
     <origin xyz="0.075 -0.003 0" rpy="0 0 0" />

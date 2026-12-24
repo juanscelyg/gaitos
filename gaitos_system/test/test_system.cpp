@@ -151,8 +151,10 @@ TEST(System, JointCommandOverridesBlendAndRelease)
   c.weight = 1.0;
   JointCommandOverride unknown = c;
   unknown.name = "NoSuchJoint";
+  EXPECT_DOUBLE_EQ(g.state().external_weight[i], 0.0);
   EXPECT_EQ(g.set_joint_commands({c, unknown}), 1u);
   g.step();
+  EXPECT_DOUBLE_EQ(g.state().external_weight[i], 1.0);   // seen by the next controller update
   EXPECT_DOUBLE_EQ(g.state().command.position[i], 0.3);
   EXPECT_DOUBLE_EQ(g.state().command.velocity[i], 0.1);
   EXPECT_DOUBLE_EQ(g.state().command.effort[i], 0.2);
@@ -180,6 +182,7 @@ TEST(System, JointCommandOverridesBlendAndRelease)
   g.set_joint_commands({c});
   g.step();
   EXPECT_NEAR(g.state().command.kp[i], 0.5 * controller_kp + 2.5, 1e-9);
+  EXPECT_DOUBLE_EQ(g.state().external_weight[i], 0.5);
   EXPECT_NEAR(g.state().command.effort[i], 0.5 * controller_effort + 0.1, 1e-9);
 
   // No update for command_timeout (0.5 s): blended out over release_time (0.2 s)
@@ -190,6 +193,7 @@ TEST(System, JointCommandOverridesBlendAndRelease)
   EXPECT_GT(std::abs(kp_releasing - controller_kp), 1e-6);   // not back yet
   run(g, 0.2);
   EXPECT_NEAR(g.state().command.kp[i], controller_kp, 1e-9);  // back to the controller
+  EXPECT_DOUBLE_EQ(g.state().external_weight[i], 0.0);
 }
 
 TEST(System, JointCommandOverridesEndOnModeChange)

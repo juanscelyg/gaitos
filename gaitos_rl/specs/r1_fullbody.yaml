@@ -1,0 +1,194 @@
+# R1 with Dex3-1 hands (model:=dex3), flat ground, velocity tracking (cmd_vel), whole body:
+# legs, waist and arms. Train:
+#   python -m gaitos_rl.train specs/r1_fullbody.yaml --out runs/r1_fullbody
+# Export to ONNX + the gaitos parameter file of the PolicyController:
+#   python -m gaitos_rl.export runs/r1_fullbody
+#   ros2 launch gaitos_mujoco sim.launch.py robot:=r1 model:=dex3 params:=<...>/export/r1_policy.yaml
+# then r1_fullbody_turn.yaml (turning in place) continues it. The policy in gaitos_policy came from
+# a chain of runs with earlier versions of this spec, not from one run of it from scratch
+# (docs/tutorials/r1_rl.md, "Whole body").
+#
+# From r1_flat.yaml (legs only, without hands), and aimed at a smooth, human-like walk:
+#  - the model with the Dex3-1 hands (0.7 kg each, the fingers welded as gaitos holds them),
+#    and the mass of each hand randomized around 0.71 kg;
+#  - the policy moves 24 joints: legs, waist (roll, yaw) and arms; the head is held in `stand`;
+#  - gait_reference: hip, knee and shoulder pitch follow a walking reference on the gait phase
+#    (the step grows with the speed, the knee bends in swing, each arm swings against its leg);
+#  - gait_symmetry: walking straight, each leg and arm repeats the other one half a gait period
+#    later (the mirror), against the lopsided stance of the previous policy;
+#  - energy (|tau dq|) and base_height (no crouched walk) for a more natural gait.
+robot: r1
+model: dex3                       # gaitos_mujoco model variant: mjcf/scene_dex3.xml, srdf/r1_dex3.srdf
+
+# The PolicyController parameters (gaitos_policy), written as they are into the exported gaitos
+# file: what the environment trains with is what gaitos runs.
+policy:
+  rate: 50.0                      # [Hz] control_dt = 1 / rate
+  joints: [left_hip_pitch_joint, left_hip_roll_joint, left_hip_yaw_joint, left_knee_joint,
+    left_ankle_pitch_joint, left_ankle_roll_joint, right_hip_pitch_joint, right_hip_roll_joint,
+    right_hip_yaw_joint, right_knee_joint, right_ankle_pitch_joint, right_ankle_roll_joint,
+    waist_roll_joint, waist_yaw_joint,
+    left_shoulder_pitch_joint, left_shoulder_roll_joint, left_shoulder_yaw_joint, left_elbow_joint,
+    left_wrist_roll_joint, right_shoulder_pitch_joint, right_shoulder_roll_joint,
+    right_shoulder_yaw_joint, right_elbow_joint, right_wrist_roll_joint]
+  default_pose: stand             # SRDF (r1_dex3.srdf): also the pose of the head
+  # legs 0.5; waist 0.25 (small moves of a heavy trunk); arms 0.5
+  action_scale: [0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5,
+    0.25, 0.25,
+    0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5]
+  clip_actions: 1.0               # the policy output is a tanh, already in [-1, 1]
+  clip_observations: 100.0
+  max_command: [0.8, 0.3, 0.8]
+  phase_period: 0.8               # [s] one step of each foot
+  observation:
+    # external_joints: 1 per joint driven from outside (joint_targets, arm_sdk), so the policy
+    # can tell its arm is being moved; always 0 in the first phase of the training, the second
+    # one moves the arms from outside and continues from it (same observation size)
+    terms: [base_ang_vel, projected_gravity, velocity_command, joint_pos, joint_vel, last_action,
+      gait_phase, external_joints]
+    scales: {base_ang_vel: [0.25], joint_vel: [0.05]}
+  blend_time: 0.5
+  gains:                          # legs as r1_flat (unitree_rl_gym G1); the rest, the R1 file
+    legs: {kp: 100.0, kd: 2.0}
+    left_knee_joint: {kp: 150.0, kd: 4.0}
+    right_knee_joint: {kp: 150.0, kd: 4.0}
+    left_ankle_pitch_joint: {kp: 40.0, kd: 2.0}
+    right_ankle_pitch_joint: {kp: 40.0, kd: 2.0}
+    left_ankle_roll_joint: {kp: 40.0, kd: 2.0}
+    right_ankle_roll_joint: {kp: 40.0, kd: 2.0}
+    waist: {kp: 300.0, kd: 5.0}
+    arms: {kp: 100.0, kd: 2.0}
+    left_wrist_roll_joint: {kp: 50.0, kd: 2.0}
+    right_wrist_roll_joint: {kp: 50.0, kd: 2.0}
+    head_pitch_joint: {kp: 50.0, kd: 2.0}
+    head_yaw_joint: {kp: 10.0, kd: 0.1}
+
+network:
+  policy: [512, 256, 128]
+  value: [512, 256, 128]
+  activation: swish
+
+env:
+  sim_dt: 0.004                   # physics step; the PD is applied every step, as in gaitos
+  episode_length: 1000            # control steps (20 s)
+  init_height: 0.73               # base height at reset [m] (0.72 standing in `stand`)
+  min_base_height: 0.45           # below: fallen (the body has no contacts in training)
+  max_tilt: 0.8                   # [rad] more: fallen
+  contact_height: 0.025           # centre of a foot geom below this: in contact [m]
+  min_feet_distance: 0.11         # [m] lateral, feet_distance below it (0.14 in `stand`)
+  base_height_target: 0.69        # [m] base_height: walking lower than this (0.712 standing)
+  gait:                           # reference of feet_phase, on the gait_phase of the policy
+    offsets: [0.0, 0.5]           # left, right (the order of the feet in the backend file)
+    duty: 0.55                    # fraction of the period on the ground
+    swing_height: 0.07            # [m] highest point of the swing
+  # Walking reference about `stand` (envs/joystick.py gait_reference), on the phase of each foot in
+  # the order of the feet: the hip from behind to the front in swing and back in stance, amplitude
+  # hip_gain * vx (0.6 m/s: 0.24 rad, a 0.24 m step with a 0.55 m leg) up to hip_max; the knee bends
+  # knee_swing in swing; the shoulder against the hip, shoulder_ratio times, at least shoulder_min
+  # walking. Rewards and posture alone gave a stiff walk with the arms still (~0.07 rad)
+  gait_reference:
+    hip: [left_hip_pitch_joint, right_hip_pitch_joint]
+    knee: [left_knee_joint, right_knee_joint]
+    shoulder: [left_shoulder_pitch_joint, right_shoulder_pitch_joint]
+    hip_gain: 0.4                 # [rad per m/s]
+    hip_max: 0.3                  # [rad]
+    knee_swing: 0.4               # [rad]
+    shoulder_ratio: 1.0
+    shoulder_min: 0.15            # [rad]
+    sigma: 0.05                   # [rad2] mean squared error: 0.22 rad off, exp(-1)
+    # Only walking (|vx| > 0.1) or standing: with turn-in-place and side-step commands it pinned
+    # the hips to the default pose and standing scored more than turning (r1_fullbody_ref)
+    walking_only: true
+  # Not used (weight 0): it rewarded still arms as well, both velocities 0
+  arm_swing:                      # dq_arm = -gain * dq_leg, joint velocities (shoulder pitch < 0: forward)
+    pairs: [[left_shoulder_pitch_joint, left_hip_pitch_joint],
+      [right_shoulder_pitch_joint, right_hip_pitch_joint]]
+    gain: 0.8
+    sigma: 1.0                    # [(rad/s)2] 1 rad/s off: exp(-1); the hip pitch swings at ~2 rad/s
+  command:
+    vx: [-0.5, 0.8]
+    vy: [-0.3, 0.3]
+    wz: [-0.8, 0.8]
+    zero_probability: 0.1
+    # Pure commands: drawn independently they are rare, and the full-body policies did not turn
+    # in place (0-0.2 of 0.6 rad/s) and lost balance stepping sideways
+    turn_probability: 0.15        # only wz, at least min_turn
+    min_turn: 0.3                 # [rad/s]
+    lateral_probability: 0.15     # only vy, at least min_lateral
+    min_lateral: 0.1              # [m/s]
+    resample_time: 10.0           # [s]
+  noise:                          # uniform, ± this, before the scales
+    base_ang_vel: 0.2
+    projected_gravity: 0.05
+    joint_pos: 0.01
+    joint_vel: 1.5
+  init_noise:
+    joint_pos: 0.05
+  randomization:
+    friction: [0.4, 1.25]         # feet
+    base_mass: [-1.0, 2.0]        # added to the base body [kg]
+    # Each hand 0.71 kg (measured) +- 0.2: the model has 0.697 kg (palm and fingers)
+    body_mass:
+      left_hand_palm_link: [-0.187, 0.213]
+      right_hand_palm_link: [-0.187, 0.213]
+    kp_scale: [0.9, 1.1]
+    kd_scale: [0.8, 1.5]          # wide: Gazebo needs more damping than MuJoCo
+    push_interval: 5.0            # [s], 0: no pushes
+    push_velocity: 0.3            # [m/s] added to the base, xy
+    # Motor models of the policy joints (absolute): the MJCF has armature 0.01, damping 0.001,
+    # friction 0.1; the Gazebo URDF the motor inertia in the links (no armature), the same damping
+    armature: [0.0, 0.02]         # [kg m2]
+    joint_damping: [0.001, 0.05]  # [N m s/rad]
+    joint_friction: [0.05, 0.2]   # [N m]
+    action_delay: [0.0, 0.012]    # [s] latency of the new target within each control step
+
+rewards:                          # weights; the sum times control_dt, clipped at 0
+  tracking_sigma: 0.1
+  tracking_lin_vel: 3.0           # r1_flat 2.0 / 1.5: with 24 joints the penalties outweighed the
+  tracking_ang_vel: 2.0           # tracking (clipped step reward at 0: no signal to walk)
+  lin_vel_z: -2.0
+  ang_vel_xy: -0.05               # r1_flat -0.15: the swinging arms rock the pelvis a little
+  orientation: -5.0
+  torques: -0.00001
+  # Smooth actions (r1_flat: without them, a ~10 Hz chatter that Gazebo turned into a wobble)
+  # 24 joints: half the r1_flat weights, the same per joint
+  action_rate: -0.05
+  joint_acc: -1.25e-7
+  feet_phase: 1.0
+  feet_slip: -0.25
+  feet_distance: -10.0
+  alive: 0.25
+  stand_still: -0.5
+  pose: -0.5                      # -1.0 with orientation -10: the step reward (clipped at 0) stayed 0 and it never walked
+  # legs: hip pitch, roll, yaw, knee, ankle pitch, roll (the pitch joints walk, about their
+  # stance); waist roll, yaw; arms: shoulder pitch (swings about `stand`), roll, yaw, elbow, wrist
+  # roll. The first run, with almost free hip/shoulder pitch, a twisted waist (0.2 rad) and a hip
+  # yaw of 0.28 rad, stood bent forward with the arms held back.
+  # hip pitch, knee and shoulder pitch 0: gait_reference holds them
+  pose_weights: [0.0, 1.0, 2.0, 0.0, 0.5, 1.0, 0.0, 1.0, 2.0, 0.0, 0.5, 1.0,
+    3.0, 2.0,
+    0.0, 1.0, 1.0, 0.3, 1.0, 0.0, 1.0, 1.0, 0.3, 1.0]
+  arm_swing: 0.0
+  gait_reference: 1.5
+  gait_symmetry: -0.5
+  energy: -0.0001
+  base_height: -30.0
+  termination: -1.0
+
+ppo:
+  num_timesteps: 300000000        # 24 joints instead of 12
+  num_envs: 4096
+  num_evals: 31
+  num_eval_envs: 128
+  learning_rate: 0.0003
+  entropy_cost: 0.005
+  discounting: 0.97
+  unroll_length: 20
+  batch_size: 256
+  num_minibatches: 32
+  num_updates_per_batch: 4
+  reward_scaling: 1.0
+  clipping_epsilon: 0.2
+  max_grad_norm: 1.0
+  normalize_observations: true
+  seed: 0

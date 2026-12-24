@@ -1,0 +1,29 @@
+# Second phase of r1_fullbody.yaml: the arms are driven from outside now and then (joint_targets,
+# arm_sdk), and the policy keeps walking with them. It continues the first phase (the whole-body
+# policy, r1_fullbody_turn.yaml):
+#   python -m gaitos_rl.train specs/r1_fullbody_arms.yaml --out runs/r1_fullbody_arms \
+#     --restore runs/r1_fullbody_turn/checkpoints/<the chosen one>.pkl
+# (from checkpoint 000091422720 of r1_fullbody_turn; phase 2b, r1_fullbody_arms_hold.yaml,
+# continues this run at 142M, and phase 2c, r1_fullbody_arms_mix.yaml, is the policy in gaitos_policy)
+# Same observation (external_joints was always 0 in the first phase) and actions.
+# It extends r1_fullbody_turn.yaml, the commands and turn weights the policy was tuned with: a
+# fine tuning that changed the command mix lost the turn in place (0.59 -> ~0.13 rad/s).
+extends: r1_fullbody_turn.yaml
+
+env:
+  external_joints:
+    groups:                       # each arm on its own
+      - [left_shoulder_pitch_joint, left_shoulder_roll_joint, left_shoulder_yaw_joint,
+         left_elbow_joint, left_wrist_roll_joint]
+      - [right_shoulder_pitch_joint, right_shoulder_roll_joint, right_shoulder_yaw_joint,
+         right_elbow_joint, right_wrist_roll_joint]
+    probability: 0.4              # an arm is driven from outside, drawn every `interval`
+    interval: [2.0, 5.0]          # [s]
+    target_interval: [0.5, 2.0]   # [s] a new random target within the joint limits
+    speed: [0.5, 4.0]             # [rad/s] how fast the setpoint goes to it (joint_targets)
+    release_time: 0.2             # [s] handed back to the policy, as gaitos external_joints
+
+ppo:
+  num_timesteps: 150000000
+  num_evals: 16
+  learning_rate: 0.0001           # fine tuning of a walking policy

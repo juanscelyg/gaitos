@@ -41,7 +41,24 @@ Verified on this machine with ROS 2 rolling (`colcon test`: 64 tests, plus launc
 - R1 with Dex3-1 hands (`model:=dex3`, MuJoCo): through `ros2 launch`, gaitos and
   robot_state_publisher get `r1_dex3.urdf` (30.53 kg) and `r1_dex3.srdf` (stand pose with ankle
   pitch −0.28); stands in `stand_up` and `balance_stand` and walks from there with a twist (test
-  `R1Dex3ModelStandsAndWalks`). `squat` tips it over.
+  `R1Dex3ModelStandsAndWalks`). `squat` tips it over. In Gazebo too (`gaitos_gazebo
+  model:=dex3`, `urdf/r1_dex3_gazebo.urdf`, hands with mass and meshes, no collisions): stands
+  and walks 0.77 m in 10 s with `locomotion_lipm`. The learned policy (trained without hands)
+  does not fall with them, mean error 0.23 in MuJoCo and in Gazebo (0.14 / 0.13 without).
+- R1 whole-body learned policy (`gaitos_rl` `r1_fullbody`, `r1_fullbody_turn`,
+  `r1_fullbody_arms`, `r1_fullbody_arms_hold`, `r1_fullbody_arms_mix`; Dex3-1 hands): 24 joints (legs, waist, arms), 107
+  observations (gait clock, `external_joints`), a walking reference for hips, knees and
+  shoulders, trained also with the arms driven from outside; a chain of seven runs continued with
+  `--restore` (~27 h, RTX 4070; two runs from scratch with a strict posture never walked).
+  Checkpoint 76M of `r1_fullbody_arms_mix`, shipped as `gaitos_policy/models/r1_fullbody.onnx`
+  + `params/r1_fullbody_policy.yaml` (not the default; it adds `external_joints.groups: [arms]`).
+  `sim2sim` with hands, 7 commands, arms free, no fall: MuJoCo 0.12, Gazebo 0.16 / 0.15 / 0.15
+  (vx 0.6 → 0.63–0.66, turn in place 0.6 → 0.40 / 0.41–0.49, backwards, stops; no side steps). Left arm moved over
+  `joint_targets`: waved, no fall (MuJoCo 0.22, Gazebo 0.24–0.29, overspeed at 0.6 m/s); held in
+  front, MuJoCo 0.24, Gazebo falls 3 of 3 at 0.6 m/s (it turns to that side and speeds up). The
+  policy before, not trained with external arms, fell at once. With the arms driven 75 % of the
+  time (`r1_fullbody_arms_hold`) it forgot walking backwards with the arms free; 35 % keeps it. `RobotState::external_weight` and the
+  term `external_joints` tested. `gaitos_rl`: 33 pytest tests. Not tried on the robot.
 - R1 with Dex3-1 hands behind the R1 interface (`gaitos_unitree_sim model:=dex3 bringup:=true`,
   MuJoCo): r1_locomotion stand, walk (`balance_stand`) and `cmd_vel` 0.3 m/s (0.56 m), and an
   `arm_sdk` left shoulder pitch of −0.3 rad held in `balance_stand` (pitch 0.04 rad).
