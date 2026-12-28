@@ -54,8 +54,8 @@ TEST(Model, Go2)
   EXPECT_DOUBLE_EQ(q[1], 0.67);
   EXPECT_DOUBLE_EQ(q[2], -1.3);
   // Feet below the base, front feet ahead, right feet on the right
-  const auto fr = m->leg(0).chain.forward(q).translation();
-  const auto rl = m->leg(3).chain.forward(q).translation();
+  const Eigen::Vector3d fr = m->leg(0).chain.forward(q).translation();
+  const Eigen::Vector3d rl = m->leg(3).chain.forward(q).translation();
   EXPECT_LT(fr.z(), -0.25);
   EXPECT_GT(fr.x(), 0.1);
   EXPECT_LT(fr.y(), 0.0);
