@@ -1,10 +1,6 @@
 <h1 align="center"><img src="docs/images/gaitos_logo.png" alt="gaitos" width="480"></h1>
 
-<<<<<<< HEAD
-<p align="center"><a href="https://github.com/juanscelyg/gaitos/actions/workflows/rolling.yml"><img src="https://github.com/juanscelyg/gaitos/actions/workflows/rolling.yml/badge.svg?branch=rolling" alt="rolling"></a> <a href="https://github.com/juanscelyg/gaitos/actions/workflows/lyrical.yml"><img src="https://github.com/juanscelyg/gaitos/actions/workflows/lyrical.yml/badge.svg?branch=rolling" alt="lyrical"></a></p>
-=======
 <p align="center"><a href="https://github.com/juanscelyg/gaitos/actions/workflows/rolling.yml"><img src="https://github.com/juanscelyg/gaitos/actions/workflows/rolling.yml/badge.svg?branch=rolling" alt="rolling"></a> <a href="https://github.com/juanscelyg/gaitos/actions/workflows/lyrical.yml"><img src="https://github.com/juanscelyg/gaitos/actions/workflows/lyrical.yml/badge.svg?branch=lyrical" alt="lyrical"></a> <a href="https://github.com/juanscelyg/gaitos/actions/workflows/jazzy.yml"><img src="https://github.com/juanscelyg/gaitos/actions/workflows/jazzy.yml/badge.svg?branch=jazzy" alt="jazzy"></a></p>
->>>>>>> rolling
 
 ROS 2 framework for legged robots. One lifecycle node per robot runs a real-time cycle over
 a shared robot state; the hardware, the motors, the sensors, the state estimator, the
