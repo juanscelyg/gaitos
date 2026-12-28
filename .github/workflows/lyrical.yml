@@ -1,12 +1,22 @@
 # Build, test and run gaitos on ROS 2 Lyrical Luth (CycloneDDS), in the official lyrical image.
+<<<<<<< HEAD
 # The same steps as rolling.yml. It runs on the rolling branch too, so that nothing merged there
 # stops building on lyrical.
+=======
+# The same steps as rolling.yml; it lives on the lyrical branch.
+>>>>>>> rolling
 name: lyrical
 
 on:
   push:
+<<<<<<< HEAD
     branches: [rolling, lyrical]
   pull_request:
+=======
+    branches: [lyrical]
+  pull_request:
+    branches: [lyrical]
+>>>>>>> rolling
   workflow_dispatch:
   schedule:
     - cron: '30 3 * * 1'   # weekly: the lyrical binaries get synced

@@ -225,7 +225,7 @@ TEST(Controllers, GaitAlternatesDiagonalPairsAndStops)
     c->update(s, ref, 0.002, out);
   }
   for (std::size_t l = 0; l < 4; ++l) {
-    const auto p = go2()->leg(l).chain.forward(out.position).translation();
+    const Eigen::Vector3d p = go2()->leg(l).chain.forward(out.position).translation();
     EXPECT_NEAR(p.z(), go2()->leg(l).chain.forward(go2()->pose("stand")).translation().z(), 0.01);
   }
 }

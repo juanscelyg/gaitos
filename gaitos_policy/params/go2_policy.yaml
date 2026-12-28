@@ -1,5 +1,6 @@
-# A learned locomotion policy on the Go2: the controller `policy` and the mode `locomotion_rl`.
-# Added on top of the robot and backend files, e.g.
+# An Isaac Lab locomotion policy on the Go2, in place of the one the Go2 already has: the
+# controller `policy` and the mode `locomotion_rl` of go2.yaml (gaitos_rl, models/go2_flat.onnx)
+# are replaced value by value. Added on top of the robot and backend files, e.g.
 #
 #   ros2 launch gaitos_mujoco sim.launch.py robot:=go2 \
 #     params:=$(ros2 pkg prefix gaitos_policy)/share/gaitos_policy/params/go2_policy.yaml
@@ -11,7 +12,8 @@
 # pose. Put your policy there (a copy of this file in your own package, model:
 # package://<pkg>/<file>.onnx or an absolute path) and check every value below against the
 # configuration of the environment it was trained in: they are what the observation and the
-# action mean, and a mismatch makes a good policy fall.
+# action mean, and a mismatch makes a good policy fall. Write every value: one left out keeps the
+# value of go2.yaml (the observation scales above all: 0.25 and 0.05 there, [1.0] here).
 #
 # The values are the usual ones of the Isaac Lab Go2 velocity task (flat terrain): policy at
 # 50 Hz (sim 200 Hz, decimation 4), joints ordered by type, default pose, action scale 0.25,
@@ -37,6 +39,7 @@
         observation:
           terms: [base_lin_vel, base_ang_vel, projected_gravity, velocity_command,
             joint_pos, joint_vel, last_action]
+          scales: {base_ang_vel: [1.0], joint_vel: [1.0]}   # none (go2.yaml scales these two)
           # scales: {base_lin_vel: [2.0], base_ang_vel: [0.25], velocity_command: [2.0, 2.0, 0.25],
           #          joint_vel: [0.05]}     # legged_gym style
         blend_time: 0.5
@@ -47,6 +50,3 @@
         plugin: gaitos_modes/LocomotionMode
         controller: policy
         allowed_from: [balance_stand, stand_up, locomotion, locomotion_mpc, locomotion_rl]
-      # back from the policy to standing (the robot file does not know locomotion_rl)
-      balance_stand:
-        allowed_from: [stand_up, recovery_stand, locomotion, sit, balance_stand, locomotion_rl]

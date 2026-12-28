@@ -235,10 +235,25 @@ model of the feet is different and the policy was not trained for it.
 
 ## 8. Run it
 
+This policy comes with gaitos: [`gaitos_policy/models/go2_flat.onnx`](../../gaitos_policy/models/go2_flat.onnx),
+loaded by the Go2 configuration (`gaitos_description/robots/go2_description/config/go2.yaml`), so
+every Go2 launch has `locomotion_rl`:
+
+```bash
+ros2 launch gaitos_mujoco sim.launch.py robot:=go2               # or gaitos_gazebo
+```
+
+A policy of your own (a new training or export) goes on top as params, and replaces it value by
+value:
+
 ```bash
 ros2 launch gaitos_mujoco sim.launch.py robot:=go2 \
-  params:=$PWD/runs/go2_flat/export/go2_policy.yaml            # or gaitos_gazebo, the same params
+  params:=$PWD/runs/go2_flat/export/go2_policy.yaml
 ```
+
+To make a new export the default, copy its `policy.onnx` over `gaitos_policy/models/go2_flat.onnx`
+and its `policy` section into `go2.yaml` (the observation, gains and pose must match the spec
+it was trained with).
 
 In another terminal (`source install/setup.bash`, same `ROS_DOMAIN_ID`):
 
@@ -262,7 +277,7 @@ ros2 service call /go2/mode/stand_down std_srvs/srv/Trigger
   while walking. `ros2 topic echo /go2/status` shows `controller: policy`.
 - **Keeping a policy**: copy `policy.onnx` and `go2_policy.yaml` into a package of yours and set
   `model: package://<your_pkg>/models/policy.onnx` (the exported path is absolute and points into
-  `runs/`).
+  `runs/`). Write every value of the `policy` section: one left out keeps the value of `go2.yaml`.
 
 ## 9. On the real Go2
 
