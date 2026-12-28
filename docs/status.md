@@ -16,6 +16,8 @@ Verified on this machine with ROS 2 rolling (`colcon test`: 64 tests, plus launc
   −0.4 → −0.53, vy 0.4 → 0.46, wz 0.8 → 0.86, (0.6, 0, 0.5) → (0.66, −0.03, 0.53); mean error
   0.07. In `gaitos_gazebo` (`sim2sim --sim gazebo`), the same 7 commands with no fall (base
   ≥ 0.28 m, tilt ≤ 0.11 rad), mean error 0.15: it turns faster than commanded (wz 0.8 → 1.14).
+  It comes with gaitos (`gaitos_policy/models/go2_flat.onnx`, loaded by `go2.yaml`): every Go2
+  launch has `locomotion_rl`; the installed one gives the same 0.07 in MuJoCo and 0.15 in Gazebo.
   `gaitos_policy`: 7 tests (ONNX Runtime vs Python, layout, Go2 in MuJoCo with a zero
   policy); `gaitos_rl`: 13 pytest tests on the CPU. Only flat ground; not tried on the robot.
 - R1 with a learned policy (`gaitos_rl` `r1_flat`): the 12 leg joints (waist and arms held in

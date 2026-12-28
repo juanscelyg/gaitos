@@ -92,6 +92,32 @@
             legs: {kp: 40.0, kd: 2.0}
           standing:              # stopped: posture held under the MPC forces
             legs: {kp: 40.0, kd: 2.0}
+      # Learned policy (gaitos_rl, specs/go2_flat.yaml, 100M steps): mode locomotion_rl.
+      # Walks forward, sideways and backwards and turns, in MuJoCo and Gazebo. Not tried on the
+      # real robot. Retrain and export with gaitos_rl, then pass the exported go2_policy.yaml as
+      # params to use another policy (params/go2_policy.yaml of gaitos_policy for an Isaac Lab one).
+      policy:
+        plugin: gaitos_policy/PolicyController
+        model: package://gaitos_policy/models/go2_flat.onnx
+        rate: 50.0
+        joints: [FR_hip_joint, FR_thigh_joint, FR_calf_joint, FL_hip_joint, FL_thigh_joint,
+          FL_calf_joint, RR_hip_joint, RR_thigh_joint, RR_calf_joint, RL_hip_joint,
+          RL_thigh_joint, RL_calf_joint]
+        default_pose: stand
+        default_positions: [0.0, 0.9, -1.8, 0.0, 0.9, -1.8, 0.0, 0.9, -1.8, 0.0, 0.9, -1.8]
+        action_scale: [0.5]
+        clip_actions: 1.0
+        clip_observations: 100.0
+        max_command: [1.0, 0.5, 1.0]
+        observation:
+          terms: [base_ang_vel, projected_gravity, velocity_command, joint_pos, joint_vel,
+            last_action]
+          scales:
+            base_ang_vel: [0.25]
+            joint_vel: [0.05]
+        blend_time: 0.5
+        gains:
+          legs: {kp: 35.0, kd: 0.5}
     modes:
       zero_torque: {plugin: gaitos_modes/ZeroTorqueMode}
       damp:
@@ -128,7 +154,8 @@
         plugin: gaitos_modes/BalanceStandMode
         controller: stance
         on_twist: locomotion
-        allowed_from: [stand_up, recovery_stand, locomotion, sit, balance_stand]
+        allowed_from: [stand_up, recovery_stand, locomotion, sit, balance_stand,
+          locomotion_rl]
       locomotion:
         plugin: gaitos_modes/LocomotionMode
         controller: gait
@@ -141,3 +168,7 @@
         gait: trot
         command_timeout: 0.5
         allowed_from: [balance_stand, stand_up, locomotion, locomotion_mpc]
+      locomotion_rl:
+        plugin: gaitos_modes/LocomotionMode
+        controller: policy
+        allowed_from: [balance_stand, stand_up, locomotion, locomotion_mpc, locomotion_rl]

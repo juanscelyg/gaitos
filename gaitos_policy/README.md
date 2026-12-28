@@ -18,9 +18,16 @@ ros2 topic pub -r 10 /go2/cmd_vel geometry_msgs/msg/Twist "{linear: {x: 0.5}}"
 ros2 service call /go2/mode/balance_stand std_srvs/srv/Trigger
 ```
 
-The policy in [`params/go2_policy.yaml`](params/go2_policy.yaml) is a placeholder
-(`models/go2_zero.onnx`, always zero actions): the Go2 only holds the default pose with the
-bare PD, and sags under its weight (a trained policy compensates that with its actions).
+The Go2 has a trained policy by default: [`models/go2_flat.onnx`](models/go2_flat.onnx), trained
+with `gaitos_rl` ([tutorial](../docs/tutorials/go2_rl.md)) and loaded by the Go2 configuration
+(`gaitos_description/robots/go2_description/config/go2.yaml`). Every Go2 launch has
+`locomotion_rl`: it walks forward, sideways and backwards and turns, and has only been tried in
+MuJoCo and Gazebo.
+
+[`params/go2_policy.yaml`](params/go2_policy.yaml) is a template for an Isaac Lab policy on the
+Go2, in place of that one. Its model is a placeholder (`models/go2_zero.onnx`, always zero
+actions): the Go2 only holds the default pose with the bare PD, and sags under its weight (a
+trained policy compensates that with its actions).
 
 The R1 has a trained policy by default: [`models/r1_flat.onnx`](models/r1_flat.onnx), trained
 with `gaitos_rl` ([tutorial](../docs/tutorials/r1_rl.md)) and loaded by the R1 configuration
@@ -48,13 +55,14 @@ held still in front while walking fast can still make it fall in Gazebo. See
    loudly: the policy just walks badly or falls.
 3. **Launch** with your file after the robot ones: `params:=<your>_policy.yaml` in
    `gaitos_mujoco`, `gaitos_gazebo` or `gaitos_unitree`. It adds `controllers.policy` and
-   `modes.locomotion_rl`, or replaces them on a robot that already has a policy (the R1).
+   `modes.locomotion_rl`, or replaces them on a robot that already has a policy (the Go2, the
+   R1).
 
-**Overriding a robot's default policy (R1).** Parameter files are merged key by key: a key that
-your file leaves out keeps the value of `r1.yaml`. Write every value your policy depends on,
-also the ones that are the default for you: `observation.scales` of each term (`[1.0]` for no
-scaling; `r1.yaml` scales `base_ang_vel` by 0.25 and `joint_vel` by 0.05), `gains` of every
-joint that `r1.yaml` sets by name (knees and ankles), `default_pose` or `default_positions`,
+**Overriding a robot's default policy (Go2, R1).** Parameter files are merged key by key: a key
+that your file leaves out keeps the value of `go2.yaml` or `r1.yaml`. Write every value your
+policy depends on, also the ones that are the default for you: `observation.scales` of each term
+(`[1.0]` for no scaling; both scale `base_ang_vel` by 0.25 and `joint_vel` by 0.05), `gains` of
+every joint that `r1.yaml` sets by name (knees and ankles), `default_pose` or `default_positions`,
 `clip_actions`, `clip_observations` and `max_command`. The exports of `gaitos_rl` write all of
 them.
 
