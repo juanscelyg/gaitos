@@ -2,7 +2,9 @@
 
 [← gaitos](../README.md#documentation)
 
-Verified on this machine with ROS 2 rolling (`colcon test`: 64 tests, plus launch runs):
+gaitos also builds and passes `colcon test` with ROS 2 Lyrical Luth (85 tests), and CI builds and
+tests both distributions ([Build](build.md#continuous-integration)). The runs below were done on
+this machine with ROS 2 rolling (`colcon test`, plus launch runs):
 
 - Go2, `ros2 launch gaitos_mujoco sim.launch.py`: mode services, `cmd_vel` walking (2.4 m),
   odometry vs ground truth (2.21 vs 2.41 m), status, TF with `robot_state_publisher`.

@@ -2,8 +2,9 @@
 
 [← gaitos](../README.md#documentation)
 
-ROS 2 rolling (in `/opt/ros/rolling`; Gazebo and OSQP come from its vendor packages, installed
-by rosdep). Other dependencies: MuJoCo 3 from the system (`libmujoco-dev`, no rosdep key) and
+ROS 2 rolling or Lyrical Luth (in `/opt/ros/<distro>`; Gazebo and OSQP come from its vendor
+packages, installed by rosdep). Both are built and tested in CI (see below); the commands use
+rolling, for lyrical change `rolling` for `lyrical`. Other dependencies: MuJoCo 3 from the system (`libmujoco-dev`, no rosdep key) and
 EGL for the `snapshot` tool. unitree_sdk2 is fetched by CMake (FetchContent) when
 `gaitos_unitree` is configured, pinned to a commit (`UNITREE_SDK2_TAG`). The RMW used and
 tested is CycloneDDS (`rmw_cyclonedds_cpp`).
@@ -42,9 +43,16 @@ for the MuJoCo model. Local copy (the unzipped model):
 
 ## Continuous integration
 
-[`.github/workflows/rolling.yml`](../.github/workflows/rolling.yml) does the same in the
-`ros:rolling-ros-base` image on every push to `rolling`, every pull request and weekly:
-rosdep, build, `colcon test`, and a smoke run of the Go2 in MuJoCo and in Gazebo (headless):
+Two workflows, one per distribution and each with its badge in the README, do the same in the
+official image (`ros:<distro>-ros-base`): rosdep, build, `colcon test`, and a smoke run of the Go2
+in MuJoCo and in Gazebo (headless).
+
+| Workflow | Image | When |
+|---|---|---|
+| [`rolling.yml`](../.github/workflows/rolling.yml) | `ros:rolling-ros-base` | every push to `rolling`, every pull request, weekly |
+| [`lyrical.yml`](../.github/workflows/lyrical.yml) | `ros:lyrical-ros-base` | every push to `rolling` or `lyrical`, every pull request, weekly |
+
+The smoke run:
 [`.github/scripts/smoke.py`](../.github/scripts/smoke.py) stands it up, walks with
 `cmd_vel` and checks that it stands, walks and moves forward. Locally:
 
