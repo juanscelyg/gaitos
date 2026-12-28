@@ -12,13 +12,92 @@ namespace gaitos_dynamics
 
 namespace
 {
+// Two OSQP APIs: 1.x (ROS rolling and lyrical: OSQPSolver, OSQPCscMatrix, osqp_update_data_*) and
+// 0.6 (ROS jazzy: OSQPWorkspace, csc, OSQPData, osqp_update_P_A...). osqp_api_types.h, and so its
+// include guard, only exists in 1.x. The rest of this file uses the names below.
+#ifdef OSQP_API_TYPES_H
+using Float = OSQPFloat;
+using Int = OSQPInt;
+using CscMatrix = OSQPCscMatrix;
+using Workspace = OSQPSolver;
+#else
+using Float = c_float;
+using Int = c_int;
+using CscMatrix = csc;
+using Workspace = OSQPWorkspace;
+#endif
+
+void set_csc(CscMatrix * M, Int rows, Int cols, Int nnz, Float * x, Int * i, Int * p)
+{
+#ifdef OSQP_API_TYPES_H
+  OSQPCscMatrix_set_data(M, rows, cols, nnz, x, i, p);
+#else
+  M->m = rows;
+  M->n = cols;
+  M->nzmax = nnz;
+  M->x = x;
+  M->i = i;
+  M->p = p;
+  M->nz = -1;  // compressed columns, not triplets
+#endif
+}
+
+void set_options(OSQPSettings & s, bool verbose, bool polish)
+{
+#ifdef OSQP_API_TYPES_H
+  s.warm_starting = 1;
+  s.polishing = polish ? 1 : 0;
+#else
+  s.warm_start = 1;
+  s.polish = polish ? 1 : 0;
+#endif
+  s.verbose = verbose ? 1 : 0;
+}
+
+/// osqp_setup; OSQP 0.6 copies the data into its workspace, so the const_casts are only for its
+/// non-const OSQPData fields
+Int setup(Workspace ** w, CscMatrix * P, const Float * q, CscMatrix * A, const Float * l,
+  const Float * u, Int m, Int n, const OSQPSettings * settings)
+{
+#ifdef OSQP_API_TYPES_H
+  return osqp_setup(w, P, q, A, l, u, m, n, settings);
+#else
+  OSQPData data{n, m, P, A, const_cast<Float *>(q), const_cast<Float *>(l),
+    const_cast<Float *>(u)};
+  return osqp_setup(w, &data, settings);
+#endif
+}
+
+/// New values of P and A (same pattern) and of q, l, u
+void update(Workspace * w, const Float * Px, Int P_nnz, const Float * Ax, Int A_nnz,
+  const Float * q, const Float * l, const Float * u)
+{
+#ifdef OSQP_API_TYPES_H
+  osqp_update_data_mat(w, Px, OSQP_NULL, P_nnz, Ax, OSQP_NULL, A_nnz);
+  osqp_update_data_vec(w, q, l, u);
+#else
+  osqp_update_P_A(w, Px, OSQP_NULL, P_nnz, Ax, OSQP_NULL, A_nnz);
+  osqp_update_lin_cost(w, q);
+  osqp_update_bounds(w, l, u);
+#endif
+}
+
+void warm_start_x(Workspace * w, const Float * x)
+{
+#ifdef OSQP_API_TYPES_H
+  osqp_warm_start(w, x, OSQP_NULL);
+#else
+  osqp_warm_start_x(w, x);
+#endif
+}
+
 /// Compressed sparse column storage owned by us (OSQP only references it)
 struct Csc
 {
-  std::vector<OSQPFloat> x;
-  std::vector<OSQPInt> i;
-  std::vector<OSQPInt> p;
-  OSQPCscMatrix m{};
+  std::vector<Float> x;
+  std::vector<Int> i;
+  std::vector<Int> p;
+  CscMatrix m{};
 
   /// Build from a dense matrix; upper: keep only the upper triangle (P of OSQP)
   void build(const Eigen::MatrixXd & d, bool upper)
@@ -32,13 +111,19 @@ struct Csc
         // P keeps every upper entry so that its pattern does not change between calls
         if (upper || d(r, c) != 0.0) {
           x.push_back(d(r, c));
-          i.push_back(static_cast<OSQPInt>(r));
+          i.push_back(static_cast<Int>(r));
         }
       }
-      p[static_cast<std::size_t>(c + 1)] = static_cast<OSQPInt>(x.size());
+      p[static_cast<std::size_t>(c + 1)] = static_cast<Int>(x.size());
     }
-    OSQPCscMatrix_set_data(&m, static_cast<OSQPInt>(d.rows()), static_cast<OSQPInt>(d.cols()),
-      static_cast<OSQPInt>(x.size()), x.data(), i.data(), p.data());
+    point(d.rows(), d.cols());
+  }
+
+  /// Point m to the storage (again after a move)
+  void point(Eigen::Index rows, Eigen::Index cols)
+  {
+    set_csc(&m, static_cast<Int>(rows), static_cast<Int>(cols), static_cast<Int>(x.size()),
+      x.data(), i.data(), p.data());
   }
 
   bool same_pattern(const Csc & o) const {return i == o.i && p == o.p;}
@@ -47,7 +132,7 @@ struct Csc
 
 struct OsqpSolver::Impl
 {
-  OSQPSolver * solver{nullptr};
+  Workspace * solver{nullptr};
   Csc P;
   Csc A;
   Eigen::Index n{-1};
@@ -91,28 +176,23 @@ OsqpSolver::Result OsqpSolver::solve(
   if (reuse) {
     s.P.x = p_new.x;
     s.A.x = a_new.x;
-    osqp_update_data_mat(s.solver, s.P.x.data(), OSQP_NULL, static_cast<OSQPInt>(s.P.x.size()),
-      s.A.x.data(), OSQP_NULL, static_cast<OSQPInt>(s.A.x.size()));
-    osqp_update_data_vec(s.solver, q.data(), lo.data(), hi.data());
+    update(s.solver, s.P.x.data(), static_cast<Int>(s.P.x.size()), s.A.x.data(),
+      static_cast<Int>(s.A.x.size()), q.data(), lo.data(), hi.data());
   } else {
     s.clear();
     s.P = std::move(p_new);
     s.A = std::move(a_new);
     // The matrices moved: point them to their (moved) storage again
-    OSQPCscMatrix_set_data(&s.P.m, static_cast<OSQPInt>(P.rows()), static_cast<OSQPInt>(P.cols()),
-      static_cast<OSQPInt>(s.P.x.size()), s.P.x.data(), s.P.i.data(), s.P.p.data());
-    OSQPCscMatrix_set_data(&s.A.m, static_cast<OSQPInt>(A.rows()), static_cast<OSQPInt>(A.cols()),
-      static_cast<OSQPInt>(s.A.x.size()), s.A.x.data(), s.A.i.data(), s.A.p.data());
+    s.P.point(P.rows(), P.cols());
+    s.A.point(A.rows(), A.cols());
     OSQPSettings settings;
     osqp_set_default_settings(&settings);
-    settings.verbose = settings_.verbose ? 1 : 0;
-    settings.warm_starting = 1;
-    settings.polishing = settings_.polishing ? 1 : 0;
+    set_options(settings, settings_.verbose, settings_.polishing);
     settings.max_iter = settings_.max_iterations;
     settings.eps_abs = settings_.eps_abs;
     settings.eps_rel = settings_.eps_rel;
-    if (osqp_setup(&s.solver, &s.P.m, q.data(), &s.A.m, lo.data(), hi.data(),
-      static_cast<OSQPInt>(A.rows()), static_cast<OSQPInt>(P.rows()), &settings) != 0)
+    if (setup(&s.solver, &s.P.m, q.data(), &s.A.m, lo.data(), hi.data(),
+      static_cast<Int>(A.rows()), static_cast<Int>(P.rows()), &settings) != 0)
     {
       s.clear();
       return r;
@@ -120,7 +200,7 @@ OsqpSolver::Result OsqpSolver::solve(
     s.n = P.rows();
     s.m = A.rows();
     if (x.size() == P.rows()) {
-      osqp_warm_start(s.solver, x.data(), OSQP_NULL);
+      warm_start_x(s.solver, x.data());
     }
   }
   if (osqp_solve(s.solver) != 0) {
@@ -129,8 +209,13 @@ OsqpSolver::Result OsqpSolver::solve(
   const OSQPInfo * info = s.solver->info;
   r.status = static_cast<int>(info->status_val);
   r.iterations = static_cast<int>(info->iter);
+#ifdef OSQP_API_TYPES_H
   r.primal_residual = info->prim_res;
   r.dual_residual = info->dual_res;
+#else
+  r.primal_residual = info->pri_res;
+  r.dual_residual = info->dua_res;
+#endif
   r.converged = info->status_val == OSQP_SOLVED || info->status_val == OSQP_SOLVED_INACCURATE ||
     info->status_val == OSQP_MAX_ITER_REACHED;
   if (r.converged) {

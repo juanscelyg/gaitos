@@ -39,8 +39,11 @@ set_target_properties(gaitos_unitree PROPERTIES INSTALL_RPATH "$ORIGIN/${PROJECT
 pluginlib_export_plugin_description_file(gaitos_core plugins.xml)
 
 # Headless Go2 simulator speaking unitree_sdk2 DDS like the real robot (needs MuJoCo)
-find_package(mujoco QUIET)
-if(mujoco_FOUND)
+find_package(mujoco_vendor QUIET)   # jazzy: MuJoCo 3 as a vendor package (mujoco::mujoco)
+if(NOT TARGET mujoco::mujoco)
+  find_package(mujoco QUIET)
+endif()
+if(TARGET mujoco::mujoco)
   add_executable(go2_dds_sim tools/go2_dds_sim.cpp)
   target_link_libraries(go2_dds_sim PRIVATE unitree_sdk2 mujoco::mujoco)
   set_target_properties(go2_dds_sim PROPERTIES INSTALL_RPATH "$ORIGIN/unitree_sdk2")

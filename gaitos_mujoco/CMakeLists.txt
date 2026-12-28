@@ -12,7 +12,15 @@ set(CMAKE_CXX_STANDARD 17)
 find_package(ament_cmake REQUIRED)
 find_package(gaitos_core REQUIRED)
 find_package(gaitos_system REQUIRED)
-find_package(mujoco REQUIRED)
+# MuJoCo 3: the system package (libmujoco-dev: rolling, lyrical) or, where the system one is
+# MuJoCo 2 (Ubuntu 24.04: jazzy), ros-<distro>-mujoco-vendor; both give mujoco::mujoco
+find_package(mujoco_vendor QUIET)
+if(mujoco_vendor_FOUND)
+  set(GAITOS_MUJOCO_PACKAGE mujoco_vendor)
+else()
+  find_package(mujoco REQUIRED)
+  set(GAITOS_MUJOCO_PACKAGE mujoco)
+endif()
 
 add_library(gaitos_mujoco SHARED src/MujocoHardware.cpp)
 target_include_directories(gaitos_mujoco PUBLIC
@@ -44,5 +52,5 @@ if(BUILD_TESTING)
 endif()
 
 ament_export_targets(export_${PROJECT_NAME} HAS_LIBRARY_TARGET)
-ament_export_dependencies(gaitos_core mujoco)
+ament_export_dependencies(gaitos_core ${GAITOS_MUJOCO_PACKAGE})
 ament_package()

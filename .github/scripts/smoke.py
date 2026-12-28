@@ -17,6 +17,7 @@ import time
 import rclpy
 from geometry_msgs.msg import Twist
 from nav_msgs.msg import Odometry
+from rclpy.executors import SingleThreadedExecutor
 from rclpy.node import Node
 from rclpy.qos import QoSDurabilityPolicy, QoSProfile
 from std_msgs.msg import String
@@ -94,7 +95,12 @@ def main():
 
     rclpy.init()
     node = Smoke(args.namespace)
-    threading.Thread(target=rclpy.spin, args=(node,), daemon=True).start()
+    # An executor of our own, stopped and joined before exiting: a spin thread still inside rclpy
+    # when the interpreter ends aborts it (jazzy: "terminate called without an active exception")
+    executor = SingleThreadedExecutor()
+    executor.add_node(node)
+    spin = threading.Thread(target=executor.spin, daemon=True)
+    spin.start()
     ok = False
     try:
         node.wait_until('odometry', lambda: node.sim_time() is not None)
@@ -129,7 +135,10 @@ def main():
     except RuntimeError as e:
         print(f'FAIL {e}', flush=True)
     finally:
-        rclpy.shutdown()
+        executor.shutdown()
+        spin.join(timeout=5.0)
+        node.destroy_node()
+        rclpy.try_shutdown()
     sys.exit(0 if ok else 1)
 
 

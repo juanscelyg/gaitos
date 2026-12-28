@@ -11,6 +11,9 @@ set(CMAKE_CXX_STANDARD 17)
 
 find_package(ament_cmake REQUIRED)
 find_package(gaitos_system REQUIRED)
+# The gz vendor packages add the unversioned gz-sim / gz-plugin (jazzy: Harmonic, gz-sim8)
+find_package(gz_sim_vendor REQUIRED)
+find_package(gz_plugin_vendor REQUIRED)
 find_package(gz-sim REQUIRED)
 find_package(gz-plugin REQUIRED COMPONENTS register)
 

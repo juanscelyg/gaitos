@@ -11,7 +11,9 @@
   <depend>gaitos_core</depend>
   <depend>gaitos_system</depend>
   <depend>zlib</depend>
-  <!-- MuJoCo 3 from the system (libmujoco-dev; no rosdep key) and EGL for the snapshot tool -->
+  <!-- MuJoCo 3 from the system (libmujoco-dev; no rosdep key) and EGL for the snapshot tool;
+       on jazzy (Ubuntu 24.04 has MuJoCo 2) from its vendor package -->
+  <depend condition="$ROS_DISTRO == jazzy">mujoco_vendor</depend>
   <test_depend>ament_cmake_gtest</test_depend>
   <test_depend>gaitos_description</test_depend>
   <test_depend>ament_index_cpp</test_depend>
